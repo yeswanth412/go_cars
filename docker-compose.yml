@@ -1,0 +1,90 @@
+# ==============================================================================
+# GoCars Local Reproducible Docker Compose Stack
+# Services: PostgreSQL 17, FastAPI Backend, React/Nginx Frontend
+# Default mode is strictly local/MOCK (zero live payment, banking, email, or SMS calls)
+# ==============================================================================
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: gocars-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gocars}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-gocars}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: gocars-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-gocars}}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dev-insecure-secret-key-change-in-production}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - PAYMENT_GATEWAY_PROVIDER=${PAYMENT_GATEWAY_PROVIDER:-MOCK}
+      - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID:-}
+      - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET:-}
+      - RAZORPAY_WEBHOOK_SECRET=${RAZORPAY_WEBHOOK_SECRET:-}
+      - BANKING_PROVIDER_MODE=${BANKING_PROVIDER_MODE:-MOCK}
+      - NOTIFICATION_PROVIDER_MODE=${NOTIFICATION_PROVIDER_MODE:-MOCK}
+      - NOTIFICATION_LIVE_DELIVERY_ENABLED=${NOTIFICATION_LIVE_DELIVERY_ENABLED:-false}
+      - DOCUMENT_STORAGE_PROVIDER=${DOCUMENT_STORAGE_PROVIDER:-LOCAL}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - LOG_FORMAT=${LOG_FORMAT:-json}
+      - AUTH_RATE_LIMIT_ENABLED=${AUTH_RATE_LIMIT_ENABLED:-true}
+      - CORS_ORIGINS=${CORS_ORIGINS:-["http://localhost:5173","http://localhost:3000","http://localhost:80","http://127.0.0.1:5173"]}
+    volumes:
+      - backend_document_storage:/app/storage/documents
+      - backend_car_media:/app/storage/cars
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_BASE_URL=${VITE_API_BASE_URL:-http://localhost:8000}
+    container_name: gocars-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  postgres_data:
+    driver: local
+  backend_document_storage:
+    driver: local
+  backend_car_media:
+    driver: local

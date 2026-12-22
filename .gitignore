@@ -38,6 +38,10 @@ backend/.venv/
 *.env
 !.env.example
 !backend/.env.example
+!frontend/.env.example
+
+# Local task backups
+*.bak_*
 
 # IDEs and editors
 .idea/
@@ -52,3 +56,12 @@ backend/.venv/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Local uploaded documents and storage
+backend/storage/
+storage/
+
+# Node dependencies
+node_modules/
+frontend/dist/
+

@@ -33,6 +33,7 @@ def upgrade() -> None:
         sa.Column('phone', sa.String(length=20), nullable=False),
         sa.Column('password_hash', sa.String(length=255), nullable=False),
         sa.Column('is_active', sa.Boolean(), nullable=False, server_default=sa.text('true')),
+        sa.Column('role', sa.String(length=20), nullable=False, server_default=sa.text("'CUSTOMER'")),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('email'),
         sa.UniqueConstraint('phone')

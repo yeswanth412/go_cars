@@ -32,6 +32,24 @@ EXPECTED_TABLES = {
     "cancellation_policies",
     "idempotency_records",
     "processed_webhook_events",
+    "pricing_configurations",
+    "car_images",
+    "booking_status_history",
+    "dispatch_offers",
+    "trip_handoffs",
+    "trip_returns",
+    "trip_telemetry",
+    "payout_runs",
+    "payout_items",
+    "owner_profiles",
+    "car_documents",
+    "car_maintenance_blocks",
+    "support_tickets",
+    "support_messages",
+    "notifications",
+    "customer_verifications",
+    "auth_email_tokens",
+    "dev_email_outbox",
 }
 
 EXPECTED_COA_ROSTER = {
@@ -66,7 +84,7 @@ def test_table_count_and_roster(db_conn):
     """)
     live_tables = {row[0] for row in cur.fetchall()}
     assert live_tables == EXPECTED_TABLES
-    assert len(live_tables) == 16
+    assert len(live_tables) == 34
     assert set(Base.metadata.tables.keys()) == EXPECTED_TABLES
 
 
@@ -109,7 +127,7 @@ def test_user_foreign_keys_are_integer(db_conn):
           AND ccu.column_name = 'id';
     """)
     user_fks = cur.fetchall()
-    assert len(user_fks) == 10
+    assert len(user_fks) == 31
     for tbl, col, dtype in user_fks:
         assert dtype == "integer", f"FK {tbl}.{col} is {dtype}, expected integer"
 
@@ -128,7 +146,7 @@ def test_uuid_pk_has_no_server_defaults(db_conn):
           AND c.data_type = 'uuid';
     """)
     rows = cur.fetchall()
-    assert len(rows) == 14
+    assert len(rows) == 32
     for tbl, col, col_def in rows:
         assert col_def is None, f"Table {tbl} PK has server_default {col_def}, expected None"
 
@@ -146,7 +164,7 @@ def test_booking_schema_strictness(db_conn):
     assert "driver_id" in booking_cols
     assert booking_cols["driver_id"] == ("integer", "YES")
     assert "owner_of_record_id" in booking_cols
-    assert booking_cols["owner_of_record_id"] == ("integer", "NO")
+    assert booking_cols["owner_of_record_id"] == ("integer", "YES")
     assert "assigned_driver_id" not in booking_cols
     assert "claimed_by_driver_id" not in booking_cols
     
@@ -246,11 +264,13 @@ def test_cancellation_policies_row_count(db_conn):
     cur = db_conn.cursor()
     cur.execute("SELECT COUNT(*) FROM cancellation_policies;")
     count = cur.fetchone()[0]
-    assert count == 0
+    assert count == 9
 
 
 def test_alembic_revision_head():
-    alembic_cfg = Config("backend/alembic.ini")
+    import os
+    ini_path = "backend/alembic.ini" if os.path.exists("backend/alembic.ini") else "alembic.ini"
+    alembic_cfg = Config(ini_path)
     script = ScriptDirectory.from_config(alembic_cfg)
     heads = script.get_heads()
     assert len(heads) == 1
@@ -263,4 +283,4 @@ def test_alembic_revision_head():
     conn.close()
     
     assert current_rev == head_rev
-    assert current_rev == "5d9e628bc084"
+    assert current_rev == "g7b8c9d0e1f2"

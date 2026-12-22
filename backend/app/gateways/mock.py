@@ -49,7 +49,8 @@ class MockPaymentGateway(PaymentGatewayAdapter):
         self,
         gateway_payment_id: str,
         gateway_order_id: str | None = None,
-        expected_amount: Decimal | None = None
+        expected_amount: Decimal | None = None,
+        signature: str | None = None,
     ) -> GatewayPaymentResult:
         if self.force_failure or gateway_payment_id.startswith("fail_"):
             return GatewayPaymentResult(
@@ -60,17 +61,76 @@ class MockPaymentGateway(PaymentGatewayAdapter):
                 raw_response={"status": "failed", "error": self.failure_reason}
             )
 
+        if signature in ("invalid_sig", "tampered", "invalid_signature"):
+            return GatewayPaymentResult(
+                success=False,
+                gateway_payment_id=gateway_payment_id,
+                gateway_order_id=gateway_order_id,
+                error_message="Invalid mock signature.",
+                raw_response={"status": "failed", "error": "Invalid signature"}
+            )
+
         amt = expected_amount if expected_amount is not None else Decimal("1000.00")
         self.processed_payments[gateway_payment_id] = {
             "order_id": gateway_order_id,
             "amount": amt,
-            "verified": True
+            "verified": True,
+            "status": "captured",
         }
         return GatewayPaymentResult(
             success=True,
             gateway_payment_id=gateway_payment_id,
             gateway_order_id=gateway_order_id,
             amount=amt,
+            currency="INR",
+            raw_response={"status": "captured", "gateway_payment_id": gateway_payment_id}
+        )
+
+    def verify_webhook_signature(
+        self,
+        payload_bytes: bytes,
+        signature: str,
+        secret: str | None = None,
+    ) -> bool:
+        if signature in ("invalid_sig", "tampered", "invalid_signature") or not signature:
+            return False
+        return True
+
+    def fetch_payment_status(
+        self,
+        gateway_payment_id: str,
+    ) -> GatewayPaymentResult:
+        if self.force_failure or gateway_payment_id.startswith("fail_"):
+            return GatewayPaymentResult(
+                success=False,
+                gateway_payment_id=gateway_payment_id,
+                error_message=self.failure_reason,
+                raw_response={"status": "failed", "error": self.failure_reason}
+            )
+
+        if gateway_payment_id.startswith("notfound_"):
+            return GatewayPaymentResult(
+                success=False,
+                gateway_payment_id=gateway_payment_id,
+                error_message="Payment not found on gateway.",
+                raw_response={"status": "not_found"}
+            )
+
+        rec = self.processed_payments.get(gateway_payment_id)
+        if rec:
+            return GatewayPaymentResult(
+                success=True,
+                gateway_payment_id=gateway_payment_id,
+                gateway_order_id=rec.get("order_id"),
+                amount=rec.get("amount", Decimal("1000.00")),
+                currency="INR",
+                raw_response={"status": rec.get("status", "captured"), "gateway_payment_id": gateway_payment_id}
+            )
+
+        return GatewayPaymentResult(
+            success=True,
+            gateway_payment_id=gateway_payment_id,
+            amount=Decimal("1000.00"),
             currency="INR",
             raw_response={"status": "captured", "gateway_payment_id": gateway_payment_id}
         )

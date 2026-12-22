@@ -180,8 +180,19 @@ def test_auth_inactive_user(client, db_session: Session):
     assert "Inactive user account" in data["message"]
 
 
-def test_auth_role_authorized(client, customer_user):
-    admin_token = create_access_token(user_id=customer_user.id, role="ADMIN")
+def test_auth_role_authorized(client, db_session: Session):
+    admin_user = User(
+        first_name="Admin",
+        last_name="Tester",
+        email=f"admin_tx_{uuid.uuid4().hex[:8]}@example.com",
+        phone=f"+91{uuid.uuid4().int % 10000000000:010d}",
+        password_hash="pwd",
+        role="ADMIN",
+        is_active=True,
+    )
+    db_session.add(admin_user)
+    db_session.flush()
+    admin_token = create_access_token(user_id=admin_user.id, role="ADMIN")
     res = client.get("/test-api/admin-only", headers={"Authorization": f"Bearer {admin_token}"})
     assert res.status_code == 200
     assert res.json()["message"] == "admin_granted"

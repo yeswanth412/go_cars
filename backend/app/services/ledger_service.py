@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import (
     CurrencyMismatchError,
     EmptyTransactionError,
+    IdempotencyConflictError,
     InactiveAccountError,
     InvalidAccountCodeError,
     InvalidAmountError,
@@ -39,6 +40,11 @@ class LedgerService:
         """
         if not tx_data.lines or len(tx_data.lines) < 2:
             raise EmptyTransactionError("A financial transaction must contain at least two ledger lines.")
+
+        if self.repo.get_transaction_by_reference(tx_data.reference_id):
+            raise IdempotencyConflictError(
+                f"Financial transaction with reference_id '{tx_data.reference_id}' already exists."
+            )
 
         total_debit = Decimal("0.00")
         total_credit = Decimal("0.00")

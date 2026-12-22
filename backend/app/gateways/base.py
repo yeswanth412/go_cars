@@ -53,9 +53,28 @@ class PaymentGatewayAdapter(ABC):
         self,
         gateway_payment_id: str,
         gateway_order_id: str | None = None,
-        expected_amount: Decimal | None = None
+        expected_amount: Decimal | None = None,
+        signature: str | None = None,
     ) -> GatewayPaymentResult:
-        """Verify the payment with the gateway."""
+        """Verify the payment with the gateway, including cryptographic signature verification when provided."""
+        pass
+
+    @abstractmethod
+    def verify_webhook_signature(
+        self,
+        payload_bytes: bytes,
+        signature: str,
+        secret: str | None = None,
+    ) -> bool:
+        """Verify authenticity of webhook raw body against provider signature."""
+        pass
+
+    @abstractmethod
+    def fetch_payment_status(
+        self,
+        gateway_payment_id: str,
+    ) -> GatewayPaymentResult:
+        """Fetch current payment status from gateway for reconciliation."""
         pass
 
     @abstractmethod

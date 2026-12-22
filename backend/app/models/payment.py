@@ -59,10 +59,20 @@ class Payment(Base):
         nullable=False
     )
 
+    payment_method: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True
+    )
+
     status: Mapped[str] = mapped_column(
         String(30),
         default="PENDING",
         nullable=False
+    )
+
+    failure_reason: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True
     )
 
     gateway_order_id: Mapped[str | None] = mapped_column(

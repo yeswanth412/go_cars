@@ -147,3 +147,27 @@ class WebhookError(FinancialException):
 class DuplicateWebhookError(WebhookError):
     """Raised when a webhook event has already been processed."""
     pass
+
+
+# -----------------------------------------------------------------------------
+# Payout & Disbursement Exceptions
+# -----------------------------------------------------------------------------
+class PayoutError(FinancialException):
+    """Base exception for payout batch and banking disbursement errors."""
+    pass
+
+
+class InvalidPayoutRunStateError(PayoutError):
+    """Raised when an operation is invalid for the payout run current lifecycle state."""
+    pass
+
+
+class DuplicateSettlementPayoutError(PayoutError):
+    """Raised when attempting to add a settlement that is already active/settled in a payout run."""
+    pass
+
+
+class BankingDisbursementError(PayoutError):
+    """Raised when banking disbursement adapter encounters an unrecoverable failure."""
+    pass
+

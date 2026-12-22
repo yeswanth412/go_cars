@@ -24,7 +24,7 @@ class PaymentRepository:
     def get_payment_by_id(self, payment_id: uuid.UUID, for_update: bool = False) -> Payment | None:
         stmt = select(Payment).where(Payment.id == payment_id)
         if for_update:
-            stmt = stmt.with_for_update()
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return self.db.execute(stmt).scalar_one_or_none()
 
     def get_payment_by_idempotency_key(self, key: str) -> Payment | None:
@@ -38,6 +38,16 @@ class PaymentRepository:
             .where(Payment.booking_id == booking_id)
             .order_by(Payment.created_at)
         ).scalars().all()
+
+    def get_payment_by_gateway_payment_id(self, gateway_payment_id: str) -> Payment | None:
+        return self.db.execute(
+            select(Payment).where(Payment.gateway_payment_id == gateway_payment_id)
+        ).scalar_one_or_none()
+
+    def get_payment_by_gateway_order_id(self, gateway_order_id: str) -> Payment | None:
+        return self.db.execute(
+            select(Payment).where(Payment.gateway_order_id == gateway_order_id)
+        ).scalar_one_or_none()
 
     def get_successful_payments_for_booking(self, booking_id: uuid.UUID) -> Sequence[Payment]:
         return self.db.execute(

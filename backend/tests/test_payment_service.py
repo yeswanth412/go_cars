@@ -95,6 +95,8 @@ def test_direct_driver_cash_collection(db_session: Session, test_booking, driver
     collection_amount = Decimal("3000.00")
 
     initial_obligation = test_booking.customer_obligation_amount
+    ledger = LedgerService(db_session)
+    initial_platform_rev = ledger.get_account_balance("REVENUE_PLATFORM_COMMISSION")
 
     # Driver collects 3000 in cash
     payment = service.record_direct_driver_collection(
@@ -119,10 +121,9 @@ def test_direct_driver_cash_collection(db_session: Session, test_booking, driver
     assert test_booking.amount_due == Decimal("5000.00")  # 8000 - 3000
 
     # 5. Commission receivable from driver is posted to ASSET_AR_DRIVER
-    ledger = LedgerService(db_session)
     driver_ar_bal = ledger.get_account_balance("ASSET_AR_DRIVER", party_id=driver_user.id)
     # Booking platform fee was 1000.00
     assert driver_ar_bal == Decimal("1000.00")
 
-    platform_rev = ledger.get_account_balance("REVENUE_PLATFORM_COMMISSION")
-    assert platform_rev == Decimal("1000.00")
+    platform_rev_delta = ledger.get_account_balance("REVENUE_PLATFORM_COMMISSION") - initial_platform_rev
+    assert platform_rev_delta == Decimal("1000.00")

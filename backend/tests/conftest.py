@@ -44,6 +44,7 @@ def owner_user(db_session: Session) -> User:
         email=f"owner_{uuid.uuid4().hex[:8]}@example.com",
         phone=f"+91{uuid.uuid4().int % 10000000000:010d}",
         password_hash="hashed_pw_test",
+        role="CAR_OWNER",
         is_active=True
     )
     db_session.add(user)
@@ -59,6 +60,7 @@ def driver_user(db_session: Session) -> User:
         email=f"driver_{uuid.uuid4().hex[:8]}@example.com",
         phone=f"+91{uuid.uuid4().int % 10000000000:010d}",
         password_hash="hashed_pw_test",
+        role="DRIVER",
         is_active=True
     )
     db_session.add(user)
@@ -92,6 +94,10 @@ def test_car(db_session: Session, owner_user: User) -> Car:
         fuel_type="PETROL",
         transmission="AUTOMATIC",
         location_city="Hyderabad",
+        rc_number=f"RC{uuid.uuid4().hex[:8].upper()}",
+        rc_expiry=(datetime.now(timezone.utc) + timedelta(days=365)).date(),
+        insurance_policy_number=f"INS{uuid.uuid4().hex[:8].upper()}",
+        insurance_expiry=(datetime.now(timezone.utc) + timedelta(days=365)).date(),
         is_active=True,
         is_available=True
     )

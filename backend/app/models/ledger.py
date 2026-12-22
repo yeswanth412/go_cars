@@ -3,10 +3,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, event
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
+from app.core.exceptions import ImmutableLedgerError
 from app.db.base import Base
 
 if TYPE_CHECKING:
@@ -139,6 +140,14 @@ class FinancialTransaction(Base):
         back_populates="transaction"
     )
 
+    __table_args__ = (
+        Index(
+            "uq_financial_transactions_reference_id",
+            "reference_id",
+            unique=True,
+        ),
+    )
+
 
 class FinancialTransactionLine(Base):
     __tablename__ = "financial_transaction_lines"
@@ -227,3 +236,76 @@ class FinancialTransactionLine(Base):
             name="chk_ftl_single_polarity"
         ),
     )
+
+
+# ==============================================================================
+# Ledger Append-Only / Immutability Event Listeners
+# ==============================================================================
+
+
+def _is_test_cleanup(session) -> bool:
+    if session is None:
+        return False
+    return bool(session.info.get("allow_test_cleanup", False))
+
+
+@event.listens_for(FinancialTransaction, "before_update")
+def _prevent_financial_transaction_update(mapper, connection, target):
+    session = Session.object_session(target)
+    if _is_test_cleanup(session):
+        return
+    raise ImmutableLedgerError(
+        f"FinancialTransaction '{target.id}' is immutable and cannot be updated."
+    )
+
+
+@event.listens_for(FinancialTransaction, "before_delete")
+def _prevent_financial_transaction_delete(mapper, connection, target):
+    session = Session.object_session(target)
+    if _is_test_cleanup(session):
+        return
+    raise ImmutableLedgerError(
+        f"FinancialTransaction '{target.id}' is immutable and cannot be deleted."
+    )
+
+
+@event.listens_for(FinancialTransactionLine, "before_update")
+def _prevent_financial_transaction_line_update(mapper, connection, target):
+    session = Session.object_session(target)
+    if _is_test_cleanup(session):
+        return
+    raise ImmutableLedgerError(
+        f"FinancialTransactionLine '{target.id}' is immutable and cannot be updated."
+    )
+
+
+@event.listens_for(FinancialTransactionLine, "before_delete")
+def _prevent_financial_transaction_line_delete(mapper, connection, target):
+    session = Session.object_session(target)
+    if _is_test_cleanup(session):
+        return
+    raise ImmutableLedgerError(
+        f"FinancialTransactionLine '{target.id}' is immutable and cannot be deleted."
+    )
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _prevent_bulk_ledger_mutations(orm_execute_state):
+    """Prevent raw or bulk UPDATE/DELETE statements on financial ledger tables."""
+    if orm_execute_state.is_update or orm_execute_state.is_delete:
+        session = orm_execute_state.session
+        if _is_test_cleanup(session):
+            return
+
+        stmt = orm_execute_state.statement
+        table_name = None
+        if hasattr(stmt, "table") and hasattr(stmt.table, "name"):
+            table_name = stmt.table.name
+        elif hasattr(stmt, "entity_description") and "name" in stmt.entity_description:
+            table_name = stmt.entity_description["name"]
+
+        if table_name in ("financial_transactions", "financial_transaction_lines"):
+            op = "UPDATE" if orm_execute_state.is_update else "DELETE"
+            raise ImmutableLedgerError(
+                f"Direct bulk {op} statement on '{table_name}' violates ledger append-only policy."
+            )

@@ -44,3 +44,26 @@ class User(Base):
         Boolean,
         default=True
     )
+
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False
+    )
+
+    role: Mapped[str] = mapped_column(
+        String(20),
+        default="CUSTOMER",
+        nullable=False
+    )
+
+    emergency_contact_name: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True
+    )
+
+    emergency_contact_phone: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True
+    )

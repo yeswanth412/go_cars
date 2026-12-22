@@ -4,13 +4,17 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import (
+    BankingDisbursementError,
+    DuplicateSettlementPayoutError,
     FinancialException,
     IdempotencyConflictError,
     IdempotencyInProgressError,
     ImmutableLedgerError,
+    InvalidPayoutRunStateError,
     InvalidRefundAllocationError,
     InvalidSettlementStateError,
     PaymentAlreadyProcessedError,
@@ -40,9 +44,13 @@ def build_error_response(
     error_code: str,
     message: str,
     request: Request,
-    details: Any = None
+    details: Any = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     req_id = get_request_id(request)
+    headers = {"X-Request-ID": req_id}
+    if extra_headers:
+        headers.update(extra_headers)
     return JSONResponse(
         status_code=status_code,
         content={
@@ -52,7 +60,7 @@ def build_error_response(
             "details": details,
             "request_id": req_id
         },
-        headers={"X-Request-ID": req_id}
+        headers=headers
     )
 
 
@@ -101,6 +109,21 @@ def register_error_handlers(app: FastAPI) -> None:
         logger.warning("[%s] Invalid settlement state: %s", get_request_id(request), exc)
         return build_error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "INVALID_SETTLEMENT_STATE", str(exc), request)
 
+    @app.exception_handler(InvalidPayoutRunStateError)
+    async def payout_run_state_handler(request: Request, exc: InvalidPayoutRunStateError):
+        logger.warning("[%s] Invalid payout run state: %s", get_request_id(request), exc)
+        return build_error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "INVALID_PAYOUT_RUN_STATE", str(exc), request)
+
+    @app.exception_handler(DuplicateSettlementPayoutError)
+    async def duplicate_settlement_payout_handler(request: Request, exc: DuplicateSettlementPayoutError):
+        logger.warning("[%s] Duplicate settlement in payout run: %s", get_request_id(request), exc)
+        return build_error_response(status.HTTP_409_CONFLICT, "DUPLICATE_SETTLEMENT_PAYOUT", str(exc), request)
+
+    @app.exception_handler(BankingDisbursementError)
+    async def banking_disbursement_handler(request: Request, exc: BankingDisbursementError):
+        logger.error("[%s] Banking disbursement error: %s", get_request_id(request), exc)
+        return build_error_response(status.HTTP_502_BAD_GATEWAY, "BANKING_DISBURSEMENT_ERROR", str(exc), request)
+
     # 3. Idempotency Conflicts (409 Conflict)
     @app.exception_handler(IdempotencyConflictError)
     async def idempotency_conflict_handler(request: Request, exc: IdempotencyConflictError):
@@ -146,8 +169,16 @@ def register_error_handlers(app: FastAPI) -> None:
             code = "FORBIDDEN"
         elif exc.status_code == 404:
             code = "NOT_FOUND"
+        elif exc.status_code == 429:
+            code = "RATE_LIMIT_EXCEEDED"
         logger.info("[%s] HTTP %d: %s", get_request_id(request), exc.status_code, exc.detail)
-        return build_error_response(exc.status_code, code, str(exc.detail), request)
+        return build_error_response(
+            exc.status_code,
+            code,
+            str(exc.detail),
+            request,
+            extra_headers=dict(exc.headers) if exc.headers else None,
+        )
 
     # 8. Schema Validation Errors (422)
     @app.exception_handler(RequestValidationError)
@@ -155,6 +186,22 @@ def register_error_handlers(app: FastAPI) -> None:
         req_id = get_request_id(request)
         logger.info("[%s] Request validation failed: %s", req_id, exc.errors())
         # Format errors into clean field path and message
+        sanitized_errors = [
+            {"loc": list(err["loc"]), "msg": err["msg"], "type": err["type"]}
+            for err in exc.errors()
+        ]
+        return build_error_response(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "VALIDATION_ERROR",
+            "Request validation failed.",
+            request,
+            details=sanitized_errors
+        )
+
+    @app.exception_handler(ValidationError)
+    async def pydantic_validation_handler(request: Request, exc: ValidationError):
+        req_id = get_request_id(request)
+        logger.info("[%s] Pydantic validation failed: %s", req_id, exc.errors())
         sanitized_errors = [
             {"loc": list(err["loc"]), "msg": err["msg"], "type": err["type"]}
             for err in exc.errors()

@@ -79,6 +79,15 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const formatSafeDeliveryError = (err: unknown, fallback: string): string => {
+    if (!(err instanceof Error) || !err.message.trim()) return fallback;
+    const raw = err.message.trim();
+    if (raw.toLowerCase() === 'unauthorized') {
+      return 'Email verification request rejected. Please try again later.';
+    }
+    return raw;
+  };
+
   const handleRequestVerificationLink = async () => {
     setErrorMessage(null);
     setInfoMessage(null);
@@ -96,7 +105,10 @@ export const LoginPage: React.FC = () => {
       setInfoMessage(res.message);
     } catch (err: unknown) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Failed to send verification link.'
+        formatSafeDeliveryError(
+          err,
+          'Unable to send verification email. Please try again later.'
+        )
       );
     } finally {
       setIsSubmitting(false);
@@ -120,7 +132,12 @@ export const LoginPage: React.FC = () => {
       setCooldownSeconds(30);
       setInfoMessage(res.message);
     } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to send SMTP verification code.');
+      setErrorMessage(
+        formatSafeDeliveryError(
+          err,
+          'Unable to send verification code. Please try again later.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }

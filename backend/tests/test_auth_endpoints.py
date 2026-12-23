@@ -431,7 +431,7 @@ def test_17_email_link_rejects_inactive_user(client: TestClient, db_session: Ses
 
 
 def test_18_https_email_webhook_and_smtp_fallback(monkeypatch):
-    """HTTPS email adapter sends over port 443 and SmtpEmailAdapter falls back on OSError."""
+    """HTTPS email adapter sends trimmed secret over port 443 and SmtpEmailAdapter falls back on OSError."""
     import smtplib
     import httpx
     from app.core.config import settings
@@ -445,6 +445,8 @@ def test_18_https_email_webhook_and_smtp_fallback(monkeypatch):
 
     class FakeResponse:
         status_code = 200
+        headers = {"content-type": "application/json; charset=utf-8"}
+        url = "https://script.googleusercontent.com/macros/echo?user_content_key=ok"
         content = b'{"ok": true, "id": "https_test_123"}'
 
         @staticmethod
@@ -452,21 +454,21 @@ def test_18_https_email_webhook_and_smtp_fallback(monkeypatch):
             return {"ok": True, "id": "https_test_123"}
 
     def fake_post(url, json=None, headers=None, timeout=None, follow_redirects=False):
-        captured.append({"url": url, "json": json, "follow_redirects": follow_redirects})
+        captured.append({"url": url, "json": json, "headers": headers, "follow_redirects": follow_redirects})
         return FakeResponse()
 
     monkeypatch.setattr(httpx, "post", fake_post)
     monkeypatch.setattr(settings, "notification_provider_mode", "HTTPS")
     monkeypatch.setattr(settings, "notification_live_delivery_enabled", True)
-    monkeypatch.setattr(settings, "email_webhook_url", "https://script.google.com/macros/s/demo/exec")
-    monkeypatch.setattr(settings, "email_webhook_secret", "hook_sec")
+    monkeypatch.setattr(settings, "email_webhook_url", " https://script.google.com/macros/s/demo/exec ")
+    monkeypatch.setattr(settings, "email_webhook_secret", "  hook_sec  ")
 
     adapter = get_email_adapter()
     assert isinstance(adapter, HttpsEmailAdapter)
     res = adapter.send_email("user@example.com", "Verify", "Body text", "<p>Body</p>")
     assert res.success is True
     assert res.provider_message_id == "https_test_123"
-    assert captured[-1]["url"].startswith("https://script.google.com/")
+    assert captured[-1]["url"] == "https://script.google.com/macros/s/demo/exec"
     assert captured[-1]["follow_redirects"] is True
     assert captured[-1]["json"]["secret"] == "hook_sec"
 
@@ -480,5 +482,170 @@ def test_18_https_email_webhook_and_smtp_fallback(monkeypatch):
     fallback_res = SmtpEmailAdapter().send_email("user@example.com", "Verify", "Body text")
     assert fallback_res.success is True
     assert fallback_res.provider_name == "HTTPS_EMAIL"
+
+
+def test_19_https_email_webhook_missing_and_wrong_secret_errors(client: TestClient, monkeypatch):
+    """Missing/wrong webhook secret and 401/403 responses fail safely without leaking raw Unauthorized or secrets."""
+    import httpx
+    from app.core.config import settings
+
+    sent_payloads: list[dict] = []
+
+    class UnauthorizedJsonResponse:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+        url = "https://script.googleusercontent.com/macros/echo"
+        content = b'{"ok": false, "error": "Unauthorized"}'
+
+        @staticmethod
+        def json():
+            return {"ok": False, "error": "Unauthorized"}
+
+    def fake_post(url, json=None, headers=None, timeout=None, follow_redirects=False):
+        sent_payloads.append(json or {})
+        return UnauthorizedJsonResponse()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(settings, "notification_provider_mode", "HTTPS")
+    monkeypatch.setattr(settings, "notification_live_delivery_enabled", True)
+    monkeypatch.setattr(settings, "email_webhook_url", "https://script.google.com/macros/s/demo/exec")
+
+    # 1. Missing/blank secret -> secret field omitted cleanly; upstream rejection returns safe 502
+    monkeypatch.setattr(settings, "email_webhook_secret", "   ")
+    res_missing = client.post("/api/v1/auth/email-link/request", json={"email": "miss@example.com"})
+    assert res_missing.status_code == status.HTTP_502_BAD_GATEWAY
+    assert "secret" not in sent_payloads[-1]
+    assert res_missing.json()["message"] == "Email verification request rejected. Please try again later."
+
+    # 2. Incorrect secret -> secret included but rejected safely, secret never echoed
+    monkeypatch.setattr(settings, "email_webhook_secret", "wrong_secret_val_99")
+    res_wrong = client.post("/api/v1/auth/email-link/request", json={"email": "wrong@example.com"})
+    assert res_wrong.status_code == status.HTTP_502_BAD_GATEWAY
+    assert sent_payloads[-1]["secret"] == "wrong_secret_val_99"
+    assert "wrong_secret_val_99" not in res_wrong.text
+    assert res_wrong.json()["message"] == "Email verification request rejected. Please try again later."
+
+
+def test_20_https_email_webhook_http_errors_timeouts_and_html_redirect(monkeypatch):
+    """Verify HTTP 401/403, HTTP 500, timeouts, connection errors, and HTML login redirects are handled cleanly."""
+    import httpx
+    from app.core.config import settings
+    from app.gateways.notification_adapters import HttpsEmailAdapter
+
+    monkeypatch.setattr(settings, "notification_provider_mode", "HTTPS")
+    monkeypatch.setattr(settings, "notification_live_delivery_enabled", True)
+    monkeypatch.setattr(settings, "email_webhook_url", "https://script.google.com/macros/s/demo/exec")
+    monkeypatch.setattr(settings, "email_webhook_secret", "sec_123")
+
+    adapter = HttpsEmailAdapter()
+
+    class HttpErrResp:
+        def __init__(self, code: int, ctype: str = "application/json", url: str = "https://script.google.com/exec"):
+            self.status_code = code
+            self.headers = {"content-type": ctype}
+            self.url = url
+            self.content = b"{}"
+
+        @staticmethod
+        def json():
+            return {}
+
+    # 401 / 403 upstream response
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: HttpErrResp(401))
+    r401 = adapter.send_email("u@example.com", "Subj", "Body")
+    assert r401.success is False
+    assert r401.error == "Email verification request rejected. Please try again later."
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: HttpErrResp(403))
+    r403 = adapter.send_email("u@example.com", "Subj", "Body")
+    assert r403.success is False
+    assert r403.error == "Email verification request rejected. Please try again later."
+
+    # 500 upstream server error
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: HttpErrResp(500))
+    r500 = adapter.send_email("u@example.com", "Subj", "Body")
+    assert r500.success is False
+    assert r500.error == "Email service temporarily unavailable. Please try again later."
+
+    # Google Sign-In redirect / HTML response must NOT silently succeed
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *a, **kw: HttpErrResp(200, "text/html", "https://accounts.google.com/v3/signin"),
+    )
+    rhtml = adapter.send_email("u@example.com", "Subj", "Body")
+    assert rhtml.success is False
+    assert "rejected" in (rhtml.error or "").lower()
+
+    # Timeout and connection errors
+    def raise_timeout(*a, **kw):
+        raise httpx.ReadTimeout("timeout")
+
+    def raise_connect(*a, **kw):
+        raise httpx.ConnectError("dns fail")
+
+    monkeypatch.setattr(httpx, "post", raise_timeout)
+    rto = adapter.send_email("u@example.com", "Subj", "Body")
+    assert rto.success is False
+    assert "temporarily unavailable" in (rto.error or "").lower()
+
+    monkeypatch.setattr(httpx, "post", raise_connect)
+    rconn = adapter.send_email("u@example.com", "Subj", "Body")
+    assert rconn.success is False
+    assert "unable to send verification email" in (rconn.error or "").lower()
+
+
+def test_21_registration_verification_email_via_https_webhook(client: TestClient, monkeypatch):
+    """Registration dispatches verification email via HttpsEmailAdapter and /verify-email succeeds."""
+    import re
+    from urllib.parse import parse_qs, urlparse
+    import httpx
+    from app.core.config import settings
+
+    webhook_calls: list[dict] = []
+
+    class FakeOkResp:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+        url = "https://script.googleusercontent.com/macros/echo"
+        content = b'{"ok": true, "id": "reg_hook_1"}'
+
+        @staticmethod
+        def json():
+            return {"ok": True, "id": "reg_hook_1"}
+
+    def fake_post(url, json=None, headers=None, timeout=None, follow_redirects=False):
+        webhook_calls.append({"url": url, "json": json})
+        return FakeOkResp()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(settings, "notification_provider_mode", "HTTPS")
+    monkeypatch.setattr(settings, "notification_live_delivery_enabled", True)
+    monkeypatch.setattr(settings, "email_webhook_url", "https://script.google.com/macros/s/demo/exec")
+    monkeypatch.setattr(settings, "email_webhook_secret", "reg_hook_secret")
+
+    email = f"reghook_{uuid.uuid4().hex[:8]}@example.com"
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "first_name": "Hook",
+            "last_name": "Tester",
+            "email": email,
+            "phone": f"+91{uuid.uuid4().int % 10000000000:010d}",
+            "password": "HookPassword123!",
+            "role": "CUSTOMER",
+        },
+    )
+    assert reg.status_code == status.HTTP_201_CREATED
+    assert len(webhook_calls) == 1
+    assert webhook_calls[0]["json"]["to"] == email
+    assert webhook_calls[0]["json"]["secret"] == "reg_hook_secret"
+
+    match = re.search(r"https?://\S+/verify-email\?token=([^\s<\"']+)", webhook_calls[0]["json"]["text"])
+    assert match is not None
+    raw_token = parse_qs(urlparse(match.group(0)).query)["token"][0]
+    verify = client.post("/api/v1/auth/verify-email", json={"token": raw_token})
+    assert verify.status_code == status.HTTP_200_OK
+    assert verify.json()["status"] == "verified"
 
 

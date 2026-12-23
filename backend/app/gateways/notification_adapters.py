@@ -202,6 +202,18 @@ def _has_https_email_config() -> bool:
     )
 
 
+def _safe_http_delivery_error(provider_tag: str, status_code: int) -> str:
+    """Log upstream HTTP error without secrets and return a safe user-facing message."""
+    if status_code in (401, 403):
+        logger.warning("[%s_UNAUTHORIZED] status=%d", provider_tag, status_code)
+        return "Email verification request rejected. Please try again later."
+    if 500 <= status_code < 600:
+        logger.warning("[%s_UPSTREAM_UNAVAILABLE] status=%d", provider_tag, status_code)
+        return "Email service temporarily unavailable. Please try again later."
+    logger.warning("[%s_HTTP_ERROR] status=%d", provider_tag, status_code)
+    return "Unable to send verification email. Please try again later."
+
+
 class HttpsEmailAdapter(EmailProviderAdapter):
     """
     HTTPS-based email delivery adapter over port 443 (Render Free Tier friendly).
@@ -226,6 +238,7 @@ class HttpsEmailAdapter(EmailProviderAdapter):
         timeout = max(5, int(settings.email_http_timeout_seconds))
 
         webhook_url = (settings.email_webhook_url or "").strip()
+        webhook_secret = (settings.email_webhook_secret or "").strip()
         resend_key = (settings.resend_api_key or "").strip()
         brevo_key = (settings.brevo_api_key or "").strip()
 
@@ -259,7 +272,7 @@ class HttpsEmailAdapter(EmailProviderAdapter):
                 return NotificationDeliveryResult(
                     success=False,
                     provider_name="RESEND_EMAIL",
-                    error=f"Resend API error (HTTP {resp.status_code}).",
+                    error=_safe_http_delivery_error("RESEND_EMAIL", resp.status_code),
                 )
 
             if (mode == "BREVO" and brevo_key) or (mode == "HTTPS" and brevo_key and not webhook_url):
@@ -291,72 +304,133 @@ class HttpsEmailAdapter(EmailProviderAdapter):
                 return NotificationDeliveryResult(
                     success=False,
                     provider_name="BREVO_EMAIL",
-                    error=f"Brevo API error (HTTP {resp.status_code}).",
+                    error=_safe_http_delivery_error("BREVO_EMAIL", resp.status_code),
                 )
 
             if webhook_url:
                 if not webhook_url.startswith("https://"):
+                    logger.warning("[HTTPS_EMAIL_INVALID_URL] non_https_scheme=true")
                     return NotificationDeliveryResult(
                         success=False,
                         provider_name=self.provider_name,
-                        error="EMAIL_WEBHOOK_URL must use https://.",
+                        error="Unable to send verification email. Invalid email service configuration.",
                     )
-                payload = {
+                payload: dict[str, str] = {
                     "to": recipient,
                     "sender": sender,
                     "subject": subject,
                     "text": body,
                     "html": html_body or "",
                 }
-                if settings.email_webhook_secret:
-                    payload["secret"] = settings.email_webhook_secret
+                if webhook_secret:
+                    payload["secret"] = webhook_secret
+
                 resp = httpx.post(
                     webhook_url,
                     json=payload,
+                    headers={
+                        "Accept": "application/json",
+                        "Content-Type": "application/json",
+                    },
                     timeout=timeout,
                     follow_redirects=True,
                 )
-                if 200 <= resp.status_code < 300:
-                    try:
-                        data = resp.json() if resp.content else {}
-                    except Exception:
-                        data = {}
-                    if isinstance(data, dict) and data.get("ok") is False:
+
+                final_url = str(getattr(resp, "url", "") or "")
+                if final_url.startswith("http://") or "accounts.google.com" in final_url.lower():
+                    logger.warning("[HTTPS_EMAIL_REDIRECT_REJECTED] blocked_redirect_target=true")
+                    return NotificationDeliveryResult(
+                        success=False,
+                        provider_name=self.provider_name,
+                        error="Email verification request rejected. Please check webhook access settings.",
+                    )
+
+                if not (200 <= resp.status_code < 300):
+                    return NotificationDeliveryResult(
+                        success=False,
+                        provider_name=self.provider_name,
+                        error=_safe_http_delivery_error("HTTPS_EMAIL_WEBHOOK", resp.status_code),
+                    )
+
+                resp_headers = getattr(resp, "headers", None) or {}
+                content_type = str(resp_headers.get("content-type", "")).lower()
+                if "text/html" in content_type:
+                    logger.warning("[HTTPS_EMAIL_HTML_RESPONSE] content_type=text/html")
+                    return NotificationDeliveryResult(
+                        success=False,
+                        provider_name=self.provider_name,
+                        error="Email verification request rejected. Webhook returned HTML instead of JSON.",
+                    )
+
+                try:
+                    data = resp.json() if resp.content else {}
+                except Exception:
+                    logger.warning("[HTTPS_EMAIL_NON_JSON_RESPONSE]")
+                    return NotificationDeliveryResult(
+                        success=False,
+                        provider_name=self.provider_name,
+                        error="Unable to send verification email. Email provider returned an invalid response.",
+                    )
+
+                if not isinstance(data, dict):
+                    logger.warning("[HTTPS_EMAIL_INVALID_JSON_TYPE]")
+                    return NotificationDeliveryResult(
+                        success=False,
+                        provider_name=self.provider_name,
+                        error="Unable to send verification email. Please try again later.",
+                    )
+
+                if data.get("ok") is False:
+                    raw_reason = str(data.get("error") or "").lower()
+                    if any(tok in raw_reason for tok in ("unauthor", "forbidden", "secret", "auth")):
+                        logger.warning("[HTTPS_EMAIL_WEBHOOK_REJECTED] category=auth_rejected")
                         return NotificationDeliveryResult(
                             success=False,
                             provider_name=self.provider_name,
-                            error=str(data.get("error") or "Webhook rejected email delivery."),
+                            error="Email verification request rejected. Please try again later.",
                         )
-                    msg_id = str(
-                        (data.get("id") if isinstance(data, dict) else None)
-                        or f"https_{uuid.uuid4().hex[:12]}"
-                    )
-                    logger.info("[HTTPS_EMAIL_WEBHOOK] to=%s msg_id=%s", recipient, msg_id)
+                    logger.warning("[HTTPS_EMAIL_WEBHOOK_REJECTED] category=delivery_rejected")
                     return NotificationDeliveryResult(
-                        success=True,
+                        success=False,
                         provider_name=self.provider_name,
-                        provider_message_id=msg_id,
+                        error="Unable to send verification email. Please try again later.",
                     )
+
+                msg_id = str(data.get("id") or f"https_{uuid.uuid4().hex[:12]}")
+                logger.info("[HTTPS_EMAIL_WEBHOOK] to=%s msg_id=%s", recipient, msg_id)
                 return NotificationDeliveryResult(
-                    success=False,
+                    success=True,
                     provider_name=self.provider_name,
-                    error=f"HTTPS email webhook error (HTTP {resp.status_code}).",
+                    provider_message_id=msg_id,
                 )
 
             return NotificationDeliveryResult(
                 success=False,
                 provider_name=self.provider_name,
                 error=(
-                    "HTTPS email delivery is enabled but no provider credential is set. "
-                    "Configure EMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY."
+                    "Email service is not configured. Please try again later."
                 ),
+            )
+        except httpx.TimeoutException:
+            logger.warning("[HTTPS_EMAIL_TIMEOUT] to=%s", recipient)
+            return NotificationDeliveryResult(
+                success=False,
+                provider_name=self.provider_name,
+                error="Email service temporarily unavailable. Please try again later.",
+            )
+        except httpx.RequestError as exc:
+            logger.warning("[HTTPS_EMAIL_CONNECTION_ERROR] to=%s err=%s", recipient, type(exc).__name__)
+            return NotificationDeliveryResult(
+                success=False,
+                provider_name=self.provider_name,
+                error="Unable to send verification email. Please try again later.",
             )
         except Exception as exc:
             logger.warning("[HTTPS_EMAIL_FAILED] to=%s err=%s", recipient, type(exc).__name__)
             return NotificationDeliveryResult(
                 success=False,
                 provider_name=self.provider_name,
-                error=f"HTTPS email delivery error ({type(exc).__name__}).",
+                error="Unable to send verification email. Please try again later.",
             )
 
 

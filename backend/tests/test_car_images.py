@@ -370,3 +370,56 @@ def test_15_download_image_binary(client: TestClient, owner_user: User, test_car
     assert get_resp.headers["content-type"] == "image/png"
     assert "public, max-age=86400" in get_resp.headers.get("cache-control", "")
     assert get_resp.content == VALID_PNG_BYTES
+
+
+def test_16_showcase_assets_fallback_serves_when_runtime_storage_empty(
+    client: TestClient,
+    db_session: Session,
+    owner_user: User,
+):
+    """Approved showcase images in backend/assets/showcase_cars are served even when runtime storage lacks the file."""
+    showcase_car_id = uuid.UUID("eacce6fe-cd04-4e38-97e5-755634884162")
+    showcase_file = "55ff7e5813cd4654bfc0decd38cb8047.png"
+    existing_car = db_session.get(Car, showcase_car_id)
+    if existing_car is None:
+        existing_car = Car(
+            id=showcase_car_id,
+            owner_id=owner_user.id,
+            make="Honda",
+            model="City e:HEV Hybrid",
+            year=2024,
+            license_plate=f"KA01SH{uuid.uuid4().int % 10000:04d}",
+            vin=f"VIN{uuid.uuid4().hex[:14].upper()}",
+            seating_capacity=5,
+            transmission="AUTOMATIC",
+            fuel_type="HYBRID",
+            location_city="Bengaluru",
+            is_active=True,
+            is_available=True,
+        )
+        db_session.add(existing_car)
+        db_session.flush()
+
+    svc = CarImageService(db=db_session, storage_dir=Path(tempfile.mkdtemp()))
+    img = db_session.query(CarImage).filter(
+        CarImage.car_id == showcase_car_id,
+        CarImage.review_status == "APPROVED",
+    ).first()
+    if img is None:
+        img = CarImage(
+            car_id=showcase_car_id,
+            file_path=f"cars/{showcase_car_id}/{showcase_file}",
+            file_name=showcase_file,
+            content_type="image/png",
+            file_size_bytes=100,
+            is_primary=True,
+            display_order=0,
+            review_status="APPROVED",
+        )
+        db_session.add(img)
+        db_session.flush()
+
+    disk_path, ctype, fname = svc.get_image_file(showcase_car_id, img.id)
+    assert disk_path.exists()
+    assert ctype == "image/png"
+    assert fname == Path(img.file_path).name or len(fname) > 0

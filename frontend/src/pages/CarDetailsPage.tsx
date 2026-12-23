@@ -28,6 +28,7 @@ export const CarDetailsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState<number>(0);
   const [imageError, setImageError] = useState<boolean>(false);
+  const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
   const [appliedDates, setAppliedDates] = useState<{ start: string; end: string; nonce: number } | null>(null);
 
   useEffect(() => {
@@ -48,6 +49,7 @@ export const CarDetailsPage: React.FC = () => {
       setCar(null);
       setSelectedImageIndex(0);
       setImageError(false);
+      setFailedThumbIds({});
       setAppliedDates(null);
 
       try {
@@ -172,7 +174,31 @@ export const CarDetailsPage: React.FC = () => {
                       }}
                       aria-label={`View photo ${idx + 1} of ${images.length}`}
                     >
-                      <img src={thumbUrl} alt="" className="car-gallery-thumb-img" />
+                      {thumbUrl && !failedThumbIds[img.id] ? (
+                        <img
+                          src={thumbUrl}
+                          alt=""
+                          className="car-gallery-thumb-img"
+                          onError={() =>
+                            setFailedThumbIds((prev) =>
+                              prev[img.id] ? prev : { ...prev, [img.id]: true }
+                            )
+                          }
+                        />
+                      ) : (
+                        <div
+                          className="car-gallery-thumb-img"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'var(--bg-muted)',
+                          }}
+                          aria-hidden="true"
+                        >
+                          <CarIcon size={24} color="var(--border-strong)" />
+                        </div>
+                      )}
                       {img.is_primary && <span className="thumb-primary-dot" title="Cover Photo" />}
                     </button>
                   );

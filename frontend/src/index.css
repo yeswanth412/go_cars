@@ -1055,6 +1055,15 @@ a {
   margin-bottom: 0.75rem;
 }
 
+@media (max-width: 640px) {
+  .hero-tagline--dark {
+    padding: 0.35rem 0.85rem;
+    font-size: 0.72rem;
+    max-width: calc(100vw - 2rem);
+    line-height: 1.35;
+  }
+}
+
 .gocars-brand-headline {
   font-size: clamp(3rem, 7.5vw, 5.75rem);
   font-weight: 900;
@@ -1754,6 +1763,18 @@ a {
 .catalog-hero-content {
   max-width: 800px;
   margin: 0 auto;
+}
+
+.catalog-hero .btn-outline {
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.38);
+  background-color: rgba(15, 23, 42, 0.55);
+}
+
+.catalog-hero .btn-outline:hover:not(:disabled) {
+  background-color: rgba(244, 63, 94, 0.25);
+  border-color: #fda4af;
+  color: #ffffff;
 }
 
 .hero-pill {

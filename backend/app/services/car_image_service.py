@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 STORAGE_BASE_DIR = Path(
     os.environ.get("CAR_IMAGE_STORAGE_DIR", str(PROJECT_ROOT / "storage" / "cars"))
 )
+SHOWCASE_ASSETS_DIR = PROJECT_ROOT / "assets" / "showcase_cars"
 
 MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_IMAGES_PER_CAR = 10
@@ -388,6 +389,10 @@ class CarImageService:
 
         disk_filename = Path(car_img.file_path).name
         disk_path = self.storage_dir / str(car_id) / disk_filename
+        if not disk_path.exists():
+            showcase_path = SHOWCASE_ASSETS_DIR / str(car_id) / disk_filename
+            if showcase_path.exists():
+                disk_path = showcase_path
 
         if not disk_path.exists():
             raise HTTPException(

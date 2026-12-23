@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getHealth } from '../api/client';
+import { getApiBaseUrl } from '../utils/imageUrl';
 import type { HealthResponse } from '../types';
 import Button from '../components/common/Button';
 import LoadingSpinner from '../components/common/LoadingSpinner';
@@ -79,7 +80,7 @@ export const LandingPage: React.FC = () => {
         {healthError && (
           <div className="health-error-container" style={{ marginTop: '0.75rem' }}>
             <ErrorAlert
-              message={`Backend Service Unavailable: ${healthError}. Ensure the FastAPI server is running on http://localhost:8000.`}
+              message={`Backend Service Unavailable: ${healthError}. Ensure the FastAPI server is reachable at ${getApiBaseUrl()}.`}
               onRetry={checkApiHealth}
             />
           </div>

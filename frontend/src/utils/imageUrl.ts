@@ -1,4 +1,23 @@
 /**
+ * Resolves the backend API base URL and prepends https:// for bare hostnames
+ * (e.g. Render Blueprint `fromService` host values).
+ */
+export function getApiBaseUrl(): string {
+  const globalProc = typeof globalThis !== 'undefined' ? (globalThis as Record<string, any>).process : undefined;
+  const envBase =
+    (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) ||
+    (globalProc && globalProc.env && globalProc.env.VITE_API_BASE_URL);
+  const trimmed = typeof envBase === 'string' ? envBase.trim().replace(/\/+$/, '') : '';
+  if (!trimmed) {
+    return 'http://localhost:8000';
+  }
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
+}
+
+/**
  * Formats image path into full URL or returns existing absolute URL.
  * Handles undefined/null gracefully.
  */
@@ -12,14 +31,7 @@ export function getImageUrl(pathOrUrl?: string | null): string | undefined {
     return pathOrUrl;
   }
 
-  // In development, if Vite proxy is configured, relative path '/api/...' works.
-  // Using explicit API_BASE_URL guarantees compatibility in all environments.
-  const globalProc = typeof globalThis !== 'undefined' ? (globalThis as Record<string, any>).process : undefined;
-  const envBase =
-    (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) ||
-    (globalProc && globalProc.env && globalProc.env.VITE_API_BASE_URL);
-  const baseUrl = envBase || 'http://localhost:8000';
-  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanBase = getApiBaseUrl();
   const cleanPath = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`;
 
   return `${cleanBase}${cleanPath}`;

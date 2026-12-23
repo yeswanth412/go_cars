@@ -1,0 +1,60 @@
+services:
+  - type: web
+    name: gocars-api
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: ENVIRONMENT
+        value: staging
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: '["https://gocars-web.onrender.com","http://localhost:5173"]'
+      - key: CORS_ORIGIN_REGEX
+        value: '^https://gocars-web(-[a-z0-9]+)?\.onrender\.com$'
+      - key: FRONTEND_BASE_URL
+        value: https://gocars-web.onrender.com
+      - key: PAYMENT_GATEWAY_PROVIDER
+        value: MOCK
+      - key: BANKING_PROVIDER_MODE
+        value: MOCK
+      - key: NOTIFICATION_PROVIDER_MODE
+        value: MOCK
+      - key: NOTIFICATION_LIVE_DELIVERY_ENABLED
+        value: "false"
+      - key: DOCUMENT_STORAGE_PROVIDER
+        value: LOCAL
+      - key: LOG_LEVEL
+        value: INFO
+      - key: LOG_FORMAT
+        value: json
+
+  - type: web
+    name: gocars-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: VITE_APP_ENV
+        value: staging
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: gocars-api
+          property: host
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

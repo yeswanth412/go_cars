@@ -38,6 +38,7 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
         "http://localhost:3000",
     ]
+    cors_origin_regex: str | None = None
 
     # Payment Gateway Configuration (MOCK by default; zero external credentials required locally)
     payment_gateway_provider: str = "MOCK"

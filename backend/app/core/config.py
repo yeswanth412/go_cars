@@ -20,7 +20,7 @@ PLACEHOLDER_PAYMENT_SECRETS = frozenset({
 
 VALID_PAYMENT_PROVIDERS = frozenset({"MOCK", "RAZORPAY"})
 VALID_BANKING_MODES = frozenset({"MOCK", "RAZORPAYX", "BANK_API"})
-VALID_NOTIFICATION_MODES = frozenset({"MOCK", "SMTP", "SES", "TWILIO", "LIVE"})
+VALID_NOTIFICATION_MODES = frozenset({"MOCK", "SMTP", "HTTPS", "RESEND", "BREVO", "SES", "TWILIO", "LIVE"})
 VALID_STORAGE_PROVIDERS = frozenset({"LOCAL", "S3", "GCS"})
 VALID_LOG_FORMATS = frozenset({"json", "text"})
 DEV_EMAIL_OUTBOX_ALLOWED_ENVIRONMENTS = frozenset({"development", "testing", "test"})
@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = False
     smtp_use_ssl: bool = False
     smtp_timeout_seconds: int = 10
+    resend_api_key: str | None = None
+    brevo_api_key: str | None = None
+    email_webhook_url: str | None = None
+    email_webhook_secret: str | None = None
+    email_http_timeout_seconds: int = 15
     frontend_base_url: str = "http://localhost:5173"
     otp_expiry_minutes: int = 10
     otp_max_attempts: int = 5

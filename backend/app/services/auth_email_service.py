@@ -477,16 +477,16 @@ class AuthEmailService:
             purpose="EMAIL_ACCESS_LINK",
             template=template,
         )
-        is_live_smtp = (
-            settings.notification_provider_mode.upper() == "SMTP"
-            and settings.notification_live_delivery_enabled
-        )
+        mode_upper = (settings.notification_provider_mode or "MOCK").upper()
+        is_live = mode_upper != "MOCK" and settings.notification_live_delivery_enabled
         if not result.success:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=result.error or "Failed to deliver verification email via SMTP.",
+                detail=result.error or "Failed to deliver verification email.",
             )
-        return "SMTP" if is_live_smtp else "LOCAL_OUTBOX"
+        if not is_live:
+            return "LOCAL_OUTBOX"
+        return result.provider_name or mode_upper
 
     def verify_email_access_link(self, token: str) -> tuple[User, str]:
         """

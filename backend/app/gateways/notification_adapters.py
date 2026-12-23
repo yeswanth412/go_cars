@@ -4,6 +4,7 @@ from email.message import EmailMessage
 import logging
 import smtplib
 import uuid
+import httpx
 
 from app.core.config import settings
 
@@ -165,12 +166,197 @@ class SmtpEmailAdapter(EmailProviderAdapter):
                 provider_name=self.provider_name,
                 provider_message_id=msg_id,
             )
+        except OSError as exc:
+            logger.warning("[SMTP_EMAIL_FAILED] to=%s err=%s", recipient, type(exc).__name__)
+            if _has_https_email_config():
+                logger.info("[SMTP_EMAIL_FALLBACK] Falling back to HTTPS email delivery over port 443.")
+                return HttpsEmailAdapter().send_email(
+                    recipient=recipient,
+                    subject=subject,
+                    body=body,
+                    html_body=html_body,
+                )
+            return NotificationDeliveryResult(
+                success=False,
+                provider_name=self.provider_name,
+                error=(
+                    f"SMTP delivery error ({type(exc).__name__}). "
+                    "Note: Render Free Tier blocks outbound SMTP ports 25/465/587; "
+                    "use NOTIFICATION_PROVIDER_MODE=HTTPS with Resend, Brevo, or Google Apps Script webhook."
+                ),
+            )
         except Exception as exc:
             logger.warning("[SMTP_EMAIL_FAILED] to=%s err=%s", recipient, type(exc).__name__)
             return NotificationDeliveryResult(
                 success=False,
                 provider_name=self.provider_name,
                 error=f"SMTP delivery error ({type(exc).__name__})",
+            )
+
+
+def _has_https_email_config() -> bool:
+    return bool(
+        (settings.email_webhook_url and settings.email_webhook_url.strip())
+        or (settings.resend_api_key and settings.resend_api_key.strip())
+        or (settings.brevo_api_key and settings.brevo_api_key.strip())
+    )
+
+
+class HttpsEmailAdapter(EmailProviderAdapter):
+    """
+    HTTPS-based email delivery adapter over port 443 (Render Free Tier friendly).
+    Supports Google Apps Script / custom HTTPS email webhook, Resend API, or Brevo API.
+    """
+
+    provider_name: str = "HTTPS_EMAIL"
+
+    def send_email(
+        self,
+        recipient: str,
+        subject: str,
+        body: str,
+        html_body: str | None = None,
+    ) -> NotificationDeliveryResult:
+        mode = (settings.notification_provider_mode or "HTTPS").upper()
+        sender = (
+            settings.smtp_sender_email
+            or settings.notification_sender_email
+            or "noreply@gocars.local"
+        ).strip()
+        timeout = max(5, int(settings.email_http_timeout_seconds))
+
+        webhook_url = (settings.email_webhook_url or "").strip()
+        resend_key = (settings.resend_api_key or "").strip()
+        brevo_key = (settings.brevo_api_key or "").strip()
+
+        try:
+            if (mode == "RESEND" and resend_key) or (mode == "HTTPS" and resend_key and not webhook_url):
+                from_addr = sender if not sender.endswith(".local") else "GoCars <onboarding@resend.dev>"
+                resp = httpx.post(
+                    "https://api.resend.com/emails",
+                    headers={
+                        "Authorization": f"Bearer {resend_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "from": from_addr,
+                        "to": [recipient],
+                        "subject": subject,
+                        "text": body,
+                        **({"html": html_body} if html_body else {}),
+                    },
+                    timeout=timeout,
+                )
+                if 200 <= resp.status_code < 300:
+                    data = resp.json() if resp.content else {}
+                    msg_id = str(data.get("id") or f"resend_{uuid.uuid4().hex[:12]}")
+                    logger.info("[RESEND_EMAIL] to=%s msg_id=%s", recipient, msg_id)
+                    return NotificationDeliveryResult(
+                        success=True,
+                        provider_name="RESEND_EMAIL",
+                        provider_message_id=msg_id,
+                    )
+                return NotificationDeliveryResult(
+                    success=False,
+                    provider_name="RESEND_EMAIL",
+                    error=f"Resend API error (HTTP {resp.status_code}).",
+                )
+
+            if (mode == "BREVO" and brevo_key) or (mode == "HTTPS" and brevo_key and not webhook_url):
+                resp = httpx.post(
+                    "https://api.brevo.com/v3/smtp/email",
+                    headers={
+                        "api-key": brevo_key,
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                    },
+                    json={
+                        "sender": {"name": "GoCars", "email": sender},
+                        "to": [{"email": recipient}],
+                        "subject": subject,
+                        "textContent": body,
+                        **({"htmlContent": html_body} if html_body else {}),
+                    },
+                    timeout=timeout,
+                )
+                if 200 <= resp.status_code < 300:
+                    data = resp.json() if resp.content else {}
+                    msg_id = str(data.get("messageId") or f"brevo_{uuid.uuid4().hex[:12]}")
+                    logger.info("[BREVO_EMAIL] to=%s msg_id=%s", recipient, msg_id)
+                    return NotificationDeliveryResult(
+                        success=True,
+                        provider_name="BREVO_EMAIL",
+                        provider_message_id=msg_id,
+                    )
+                return NotificationDeliveryResult(
+                    success=False,
+                    provider_name="BREVO_EMAIL",
+                    error=f"Brevo API error (HTTP {resp.status_code}).",
+                )
+
+            if webhook_url:
+                if not webhook_url.startswith("https://"):
+                    return NotificationDeliveryResult(
+                        success=False,
+                        provider_name=self.provider_name,
+                        error="EMAIL_WEBHOOK_URL must use https://.",
+                    )
+                payload = {
+                    "to": recipient,
+                    "sender": sender,
+                    "subject": subject,
+                    "text": body,
+                    "html": html_body or "",
+                }
+                if settings.email_webhook_secret:
+                    payload["secret"] = settings.email_webhook_secret
+                resp = httpx.post(
+                    webhook_url,
+                    json=payload,
+                    timeout=timeout,
+                    follow_redirects=True,
+                )
+                if 200 <= resp.status_code < 300:
+                    try:
+                        data = resp.json() if resp.content else {}
+                    except Exception:
+                        data = {}
+                    if isinstance(data, dict) and data.get("ok") is False:
+                        return NotificationDeliveryResult(
+                            success=False,
+                            provider_name=self.provider_name,
+                            error=str(data.get("error") or "Webhook rejected email delivery."),
+                        )
+                    msg_id = str(
+                        (data.get("id") if isinstance(data, dict) else None)
+                        or f"https_{uuid.uuid4().hex[:12]}"
+                    )
+                    logger.info("[HTTPS_EMAIL_WEBHOOK] to=%s msg_id=%s", recipient, msg_id)
+                    return NotificationDeliveryResult(
+                        success=True,
+                        provider_name=self.provider_name,
+                        provider_message_id=msg_id,
+                    )
+                return NotificationDeliveryResult(
+                    success=False,
+                    provider_name=self.provider_name,
+                    error=f"HTTPS email webhook error (HTTP {resp.status_code}).",
+                )
+
+            return NotificationDeliveryResult(
+                success=False,
+                provider_name=self.provider_name,
+                error=(
+                    "HTTPS email delivery is enabled but no provider credential is set. "
+                    "Configure EMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY."
+                ),
+            )
+        except Exception as exc:
+            logger.warning("[HTTPS_EMAIL_FAILED] to=%s err=%s", recipient, type(exc).__name__)
+            return NotificationDeliveryResult(
+                success=False,
+                provider_name=self.provider_name,
+                error=f"HTTPS email delivery error ({type(exc).__name__}).",
             )
 
 
@@ -212,6 +398,8 @@ def get_email_adapter() -> EmailProviderAdapter:
         return MockEmailAdapter()
     if mode == "SMTP":
         return SmtpEmailAdapter()
+    if mode in {"HTTPS", "RESEND", "BREVO"}:
+        return HttpsEmailAdapter()
     return LiveEmailAdapterGuard()
 
 

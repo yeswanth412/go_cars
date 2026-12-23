@@ -47,6 +47,14 @@ services:
         value: ugginayeswanthnarasayyanaidu@gmail.com
       - key: SMTP_PASSWORD
         sync: false
+      - key: EMAIL_WEBHOOK_URL
+        sync: false
+      - key: EMAIL_WEBHOOK_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
       - key: DOCUMENT_STORAGE_PROVIDER
         value: LOCAL
       - key: LOG_LEVEL

@@ -430,3 +430,55 @@ def test_17_email_link_rejects_inactive_user(client: TestClient, db_session: Ses
     assert verify_resp.status_code == status.HTTP_403_FORBIDDEN
 
 
+def test_18_https_email_webhook_and_smtp_fallback(monkeypatch):
+    """HTTPS email adapter sends over port 443 and SmtpEmailAdapter falls back on OSError."""
+    import smtplib
+    import httpx
+    from app.core.config import settings
+    from app.gateways.notification_adapters import (
+        HttpsEmailAdapter,
+        SmtpEmailAdapter,
+        get_email_adapter,
+    )
+
+    captured: list[dict] = []
+
+    class FakeResponse:
+        status_code = 200
+        content = b'{"ok": true, "id": "https_test_123"}'
+
+        @staticmethod
+        def json():
+            return {"ok": True, "id": "https_test_123"}
+
+    def fake_post(url, json=None, headers=None, timeout=None, follow_redirects=False):
+        captured.append({"url": url, "json": json, "follow_redirects": follow_redirects})
+        return FakeResponse()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(settings, "notification_provider_mode", "HTTPS")
+    monkeypatch.setattr(settings, "notification_live_delivery_enabled", True)
+    monkeypatch.setattr(settings, "email_webhook_url", "https://script.google.com/macros/s/demo/exec")
+    monkeypatch.setattr(settings, "email_webhook_secret", "hook_sec")
+
+    adapter = get_email_adapter()
+    assert isinstance(adapter, HttpsEmailAdapter)
+    res = adapter.send_email("user@example.com", "Verify", "Body text", "<p>Body</p>")
+    assert res.success is True
+    assert res.provider_message_id == "https_test_123"
+    assert captured[-1]["url"].startswith("https://script.google.com/")
+    assert captured[-1]["follow_redirects"] is True
+    assert captured[-1]["json"]["secret"] == "hook_sec"
+
+    # Also confirm SmtpEmailAdapter falls back to HTTPS when SMTP raises OSError (e.g. blocked port 587)
+    def broken_smtp(*args, **kwargs):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(settings, "notification_provider_mode", "SMTP")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.gmail.com")
+    monkeypatch.setattr(smtplib, "SMTP", broken_smtp)
+    fallback_res = SmtpEmailAdapter().send_email("user@example.com", "Verify", "Body text")
+    assert fallback_res.success is True
+    assert fallback_res.provider_name == "HTTPS_EMAIL"
+
+

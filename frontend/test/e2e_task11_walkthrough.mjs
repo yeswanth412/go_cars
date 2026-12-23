@@ -145,6 +145,7 @@ class CDPClient {
     await this.clearSession();
     await this.goto('/login');
     await this.waitForText('Welcome to GoCars');
+    await this.clickButtonContaining('Password Login');
     await this.fill('#email', email);
     await this.fill('#password', pw);
     await this.eval(`document.querySelector('form button[type="submit"]').click();`);

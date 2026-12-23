@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { buildPurposeDestination, loadBookingIntent, type BookingIntent } from '../utils/bookingIntent';
 import Button from '../components/common/Button';
 import ErrorAlert from '../components/common/ErrorAlert';
 
@@ -9,6 +10,9 @@ type AccountPurpose = 'CUSTOMER' | 'OWNER' | 'DRIVER';
 export const RegisterPage: React.FC = () => {
   const { register, isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const routeState = (location.state as { intent?: BookingIntent; email?: string } | null) || null;
+  const activeBookingIntent = routeState?.intent || loadBookingIntent();
 
   // Selected Purpose
   const [purpose, setPurpose] = useState<AccountPurpose>('CUSTOMER');
@@ -16,7 +20,7 @@ export const RegisterPage: React.FC = () => {
   // Common Fields
   const [firstName, setFirstName] = useState<string>('');
   const [lastName, setLastName] = useState<string>('');
-  const [email, setEmail] = useState<string>('');
+  const [email, setEmail] = useState<string>(() => routeState?.email || '');
   const [phone, setPhone] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
@@ -31,14 +35,17 @@ export const RegisterPage: React.FC = () => {
 
   React.useEffect(() => {
     if (isAuthenticated && user) {
-      const dest = user.onboarding_status?.recommended_destination || (
-        user.role === 'ADMIN' ? '/admin/drivers' :
-        user.role === 'OWNER' || user.role === 'CAR_OWNER' ? '/owner/cars' :
-        user.role === 'DRIVER' ? '/driver/profile' : '/cars'
-      );
+      const dest =
+        user.role === 'CUSTOMER' && activeBookingIntent
+          ? buildPurposeDestination(activeBookingIntent)
+          : user.onboarding_status?.recommended_destination || (
+              user.role === 'ADMIN' ? '/admin/drivers' :
+              user.role === 'OWNER' || user.role === 'CAR_OWNER' ? '/owner/cars' :
+              user.role === 'DRIVER' ? '/driver/profile' : '/cars'
+            );
       navigate(dest, { replace: true });
     }
-  }, [isAuthenticated, user, navigate]);
+  }, [isAuthenticated, user, navigate, activeBookingIntent]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,10 +98,13 @@ export const RegisterPage: React.FC = () => {
         experience_years: purpose === 'DRIVER' ? Number(experienceYears) : undefined,
       });
 
-      const dest = registeredUser.onboarding_status?.recommended_destination || (
-        purpose === 'OWNER' ? '/owner/cars' :
-        purpose === 'DRIVER' ? '/driver/profile' : '/cars'
-      );
+      const dest =
+        purpose === 'CUSTOMER' && activeBookingIntent
+          ? buildPurposeDestination(activeBookingIntent)
+          : registeredUser.onboarding_status?.recommended_destination || (
+              purpose === 'OWNER' ? '/owner/cars' :
+              purpose === 'DRIVER' ? '/driver/profile' : '/cars'
+            );
       navigate(dest, { replace: true });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Registration failed. Please try again.';

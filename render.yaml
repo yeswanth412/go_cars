@@ -6,7 +6,7 @@ services:
     region: singapore
     rootDir: backend
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
@@ -18,7 +18,7 @@ services:
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: '["https://gocars-web.onrender.com","http://localhost:5173"]'
+        value: '["https://gocars-web.onrender.com","http://localhost:5173","http://127.0.0.1:5173"]'
       - key: CORS_ORIGIN_REGEX
         value: '^https://gocars-web(-[a-z0-9]+)?\.onrender\.com$'
       - key: FRONTEND_BASE_URL
@@ -28,9 +28,25 @@ services:
       - key: BANKING_PROVIDER_MODE
         value: MOCK
       - key: NOTIFICATION_PROVIDER_MODE
-        value: MOCK
+        value: SMTP
       - key: NOTIFICATION_LIVE_DELIVERY_ENABLED
         value: "false"
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USE_TLS
+        value: "true"
+      - key: SMTP_USE_SSL
+        value: "false"
+      - key: SMTP_USERNAME
+        value: ugginayeswanthnarasayyanaidu@gmail.com
+      - key: SMTP_SENDER_EMAIL
+        value: ugginayeswanthnarasayyanaidu@gmail.com
+      - key: NOTIFICATION_SENDER_EMAIL
+        value: ugginayeswanthnarasayyanaidu@gmail.com
+      - key: SMTP_PASSWORD
+        sync: false
       - key: DOCUMENT_STORAGE_PROVIDER
         value: LOCAL
       - key: LOG_LEVEL

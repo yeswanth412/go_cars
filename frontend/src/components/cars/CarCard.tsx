@@ -14,9 +14,10 @@ import {
 
 interface CarCardProps {
   car: CarListItem;
+  detailSearch?: string;
 }
 
-export const CarCard: React.FC<CarCardProps> = ({ car }) => {
+export const CarCard: React.FC<CarCardProps> = ({ car, detailSearch = '' }) => {
   const [imageError, setImageError] = useState<boolean>(false);
   const imageUrl = car.primary_image_url ? getImageUrl(car.primary_image_url) : undefined;
   const showImage = Boolean(imageUrl && !imageError);
@@ -109,7 +110,7 @@ export const CarCard: React.FC<CarCardProps> = ({ car }) => {
             <span>Verified Fleet</span>
           </div>
           <Link
-            to={`/cars/${car.id}`}
+            to={`/cars/${car.id}${detailSearch}`}
             className="btn btn-primary btn-sm car-view-btn"
             aria-label={`View details for ${car.make} ${car.model}`}
           >

@@ -8,9 +8,15 @@ interface CarGridProps {
   cars: CarListItem[];
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
+  detailSearch?: string;
 }
 
-export const CarGrid: React.FC<CarGridProps> = ({ cars, hasActiveFilters = false, onResetFilters }) => {
+export const CarGrid: React.FC<CarGridProps> = ({
+  cars,
+  hasActiveFilters = false,
+  onResetFilters,
+  detailSearch = '',
+}) => {
   if (cars.length === 0) {
     if (hasActiveFilters) {
       return (
@@ -36,7 +42,7 @@ export const CarGrid: React.FC<CarGridProps> = ({ cars, hasActiveFilters = false
   return (
     <div className="car-grid">
       {cars.map((car) => (
-        <CarCard key={car.id} car={car} />
+        <CarCard key={car.id} car={car} detailSearch={detailSearch} />
       ))}
     </div>
   );

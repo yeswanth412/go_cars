@@ -158,6 +158,7 @@ class CDPClient {
   async loginUI(email, password) {
     await this.clearSession();
     await this.goto('/login');
+    await this.clickButtonContaining('Password Login');
     await this.waitForSelector('#email');
     await this.fill('#email', email);
     await this.fill('#password', password);

@@ -11,7 +11,7 @@ export const apiClient = axios.create({
     'Content-Type': 'application/json',
     Accept: 'application/json',
   },
-  timeout: 10000,
+  timeout: 45000,
 });
 
 // Request interceptor: Attach request ID and auth token if available

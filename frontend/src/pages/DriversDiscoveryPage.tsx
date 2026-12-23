@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { getAvailableDrivers } from '../api/customer';
 import type { CustomerDriverItem } from '../types/customer';
+import { loadBookingIntent } from '../utils/bookingIntent';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorAlert from '../components/common/ErrorAlert';
 import Button from '../components/common/Button';
@@ -9,6 +11,14 @@ import Modal from '../components/common/Modal';
 import BookingCreateForm from '../components/booking/BookingCreateForm';
 
 export const DriversDiscoveryPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const savedIntent = loadBookingIntent();
+  const intentCity = searchParams.get('city') ?? (savedIntent?.purpose === 'DRIVER_ONLY' ? savedIntent.pickupCity : '');
+  const intentVehicle =
+    searchParams.get('vehicle') ?? (savedIntent?.purpose === 'DRIVER_ONLY' ? savedIntent.ownVehicleDetails : '');
+  const intentStartTime =
+    searchParams.get('startTime') ?? (savedIntent?.purpose === 'DRIVER_ONLY' ? savedIntent.startTime : '');
+
   const [drivers, setDrivers] = useState<CustomerDriverItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +86,36 @@ export const DriversDiscoveryPage: React.FC = () => {
       </div>
 
       {error && <ErrorAlert message={error} onClose={() => setError(null)} />}
+
+      {(intentCity || intentVehicle || intentStartTime) && (
+        <div
+          className="card"
+          data-testid="driver-only-intent-banner"
+          style={{
+            padding: '1rem 1.25rem',
+            marginBottom: '1.25rem',
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecdd3',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.75rem 1.5rem',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase' }}>
+              Selected Purpose: Only Driver (Chauffeur for Your Vehicle)
+            </div>
+            <div style={{ fontSize: '0.9rem', color: 'var(--text-main)', marginTop: '0.2rem' }}>
+              {intentCity ? `Pickup Area: ${intentCity}` : 'City: Flexible'}
+              {intentVehicle ? ` • Personal Car: ${intentVehicle}` : ''}
+              {intentStartTime ? ` • Scheduled: ${intentStartTime.replace('T', ' ')}` : ''}
+            </div>
+          </div>
+          <span className="status-badge status-badge-info status-badge-sm">Pre-filled for Booking</span>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div
@@ -235,9 +275,13 @@ export const DriversDiscoveryPage: React.FC = () => {
             <BookingCreateForm
               carId=""
               isVehicleAvailable={true}
-              locationCity="Local City"
+              locationCity={intentCity || 'Local City'}
               defaultBookingType="DRIVER_ONLY"
               preferredDriver={selectedDriver}
+              externalStartTime={intentStartTime || undefined}
+              defaultPickupLocation={
+                [intentCity, intentVehicle ? `Car: ${intentVehicle}` : ''].filter(Boolean).join(' — ') || undefined
+              }
             />
           </div>
         </Modal>

@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import secrets
 from urllib.parse import quote
+import jwt
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
@@ -15,6 +16,7 @@ from app.models.user import User
 from app.services.email_service import EmailDeliveryService
 from app.services.email_templates import (
     render_login_otp_email,
+    render_magic_login_link_email,
     render_password_changed_email,
     render_password_reset_email,
     render_security_alert_email,
@@ -432,3 +434,118 @@ class AuthEmailService:
             )
 
         return user, True, ""
+
+    def request_email_access_link(
+        self,
+        email: str,
+        frontend_base_url: str | None = None,
+    ) -> str:
+        """
+        Dispatch a clickable SMTP/dev verification link to any valid email address
+        (whether registered or new) so the recipient can verify inbox access.
+        Inactive/suspended accounts do not receive a sign-in link.
+        """
+        cleaned_email = email.strip().lower()
+        user = self.db.execute(
+            select(User).where(User.email == cleaned_email)
+        ).scalar_one_or_none()
+
+        if user is not None and not user.is_active:
+            return "SKIPPED_INACTIVE"
+
+        now = datetime.now(timezone.utc)
+        expiry_minutes = max(60, int(settings.otp_expiry_minutes))
+        payload = {
+            "sub": email.strip().lower(),
+            "email": cleaned_email,
+            "purpose": "EMAIL_ACCESS_LINK",
+            "jti": secrets.token_urlsafe(16),
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=expiry_minutes)).timestamp()),
+        }
+        raw_token = jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+        resolved_base = (frontend_base_url or settings.frontend_base_url).rstrip("/")
+        verify_url = f"{resolved_base}/auth/verify-access?token={quote(raw_token, safe='')}"
+
+        template = render_magic_login_link_email(
+            recipient_email=cleaned_email,
+            verify_url=verify_url,
+            expiry_minutes=expiry_minutes,
+        )
+        result = self.email_svc.send_templated_email(
+            recipient_email=cleaned_email,
+            purpose="EMAIL_ACCESS_LINK",
+            template=template,
+        )
+        is_live_smtp = (
+            settings.notification_provider_mode.upper() == "SMTP"
+            and settings.notification_live_delivery_enabled
+        )
+        if not result.success:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=result.error or "Failed to deliver verification email via SMTP.",
+            )
+        return "SMTP" if is_live_smtp else "LOCAL_OUTBOX"
+
+    def verify_email_access_link(self, token: str) -> tuple[User, str]:
+        """
+        Verify a signed email access link token.
+        If the email belongs to an existing active user, marks email_verified=True and preserves their DB role.
+        If the email is not yet registered, provisions a verified CUSTOMER account safely.
+        Never elevates privileges to ADMIN/OWNER/DRIVER.
+        """
+        invalid_exc = HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Verification link is invalid or has expired. Please request a new link.",
+        )
+        try:
+            payload = jwt.decode(
+                token.strip(),
+                settings.jwt_secret_key,
+                algorithms=[settings.jwt_algorithm],
+            )
+        except jwt.PyJWTError:
+            raise invalid_exc
+
+        if payload.get("purpose") != "EMAIL_ACCESS_LINK":
+            raise invalid_exc
+
+        cleaned_email = str(payload.get("email") or "").strip().lower()
+        if not cleaned_email:
+            raise invalid_exc
+
+        user = self.db.execute(
+            select(User).where(User.email == cleaned_email)
+        ).scalar_one_or_none()
+
+        if user is not None:
+            if not user.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Account is inactive or suspended.",
+                )
+            if not user.email_verified:
+                user.email_verified = True
+                self.db.flush()
+            active_role = "OWNER" if user.role.upper() == "CAR_OWNER" else user.role.upper()
+            return user, active_role
+
+        local_part = cleaned_email.split("@", 1)[0]
+        readable_first = (
+            local_part.replace(".", " ").replace("_", " ").replace("-", " ").strip().title()[:40]
+            or "GoCars"
+        )
+        new_user = User(
+            first_name=readable_first,
+            last_name="Member",
+            email=cleaned_email,
+            phone=f"em-{secrets.token_hex(6)}",
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            role="CUSTOMER",
+            is_active=True,
+            email_verified=True,
+        )
+        self.db.add(new_user)
+        self.db.flush()
+        return new_user, "CUSTOMER"

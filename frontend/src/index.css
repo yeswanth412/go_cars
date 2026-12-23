@@ -971,10 +971,169 @@ a {
    Landing Page Styling
    ============================================================================== */
 
+.navbar--immersive {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 80;
+  background-color: rgba(5, 8, 17, 0.45);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.navbar--immersive .navbar-brand,
+.navbar--immersive .nav-link,
+.navbar--immersive .user-name,
+.navbar--immersive .mobile-menu-toggle {
+  color: #f8fafc;
+}
+
+.navbar--immersive .nav-link:hover,
+.navbar--immersive .nav-link.active {
+  color: #fda4af;
+}
+
+.navbar--immersive .btn-outline {
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.38);
+  background-color: rgba(15, 23, 42, 0.55);
+}
+
+.navbar--immersive .btn-outline:hover {
+  background-color: rgba(244, 63, 94, 0.25);
+  border-color: #fda4af;
+  color: #ffffff;
+}
+
 .landing-page {
   max-width: 1200px;
   margin: 0 auto;
   padding: 1.5rem;
+}
+
+.landing-page--fullscreen {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  overflow-x: clip;
+}
+
+.hero-fullscreen-section {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  min-height: 580px;
+  background: radial-gradient(circle at 50% 42%, #1f1024 0%, #090e1c 58%, #04070f 100%);
+  color: #ffffff;
+  overflow: hidden;
+}
+
+.hero-fullscreen-canvas-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.hero-fullscreen-top-overlay {
+  position: relative;
+  z-index: 15;
+  padding: 5.25rem 1.5rem 0;
+  text-align: center;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hero-tagline--dark {
+  background-color: rgba(244, 63, 94, 0.16);
+  color: #fecdd3;
+  border-color: rgba(244, 63, 94, 0.38);
+  margin-bottom: 0.75rem;
+}
+
+.gocars-brand-headline {
+  font-size: clamp(3rem, 7.5vw, 5.75rem);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 0.96;
+  margin: 0;
+  text-shadow: 0 12px 35px rgba(244, 63, 94, 0.38);
+  animation: goCarsEntranceReveal 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gocars-word-go {
+  color: #ffffff;
+}
+
+.gocars-word-cars {
+  color: #f43f5e;
+}
+
+.hero-fullscreen-subtitle {
+  margin: 0.7rem 0 0;
+  font-size: clamp(0.95rem, 1.8vw, 1.2rem);
+  color: #cbd5e1;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.hero-fullscreen-bottom-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1.5rem;
+  z-index: 15;
+  padding: 0 1.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  pointer-events: none;
+}
+
+.hero-fullscreen-bottom-overlay a,
+.hero-fullscreen-bottom-overlay button {
+  pointer-events: auto;
+}
+
+.hero-cta-group--centered {
+  justify-content: center;
+}
+
+.hero-scroll-hint {
+  color: rgba(226, 232, 240, 0.75);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hero-scroll-hint:hover {
+  color: #ffffff;
+}
+
+.landing-below-fold {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2.25rem 1.5rem 3rem;
+}
+
+@keyframes goCarsEntranceReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.92);
+    letter-spacing: 0.08em;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    letter-spacing: -0.04em;
+  }
 }
 
 /* Health Banner */
@@ -1044,11 +1203,34 @@ a {
   aspect-ratio: 16 / 10;
 }
 
+.hero-3d-stage--fullscreen {
+  height: 100%;
+  min-height: 100dvh;
+  border-radius: 0;
+  border: none;
+  aspect-ratio: auto;
+  background: transparent;
+}
+
+.hero-3d-stage--fullscreen .hero-3d-controls {
+  top: 4.75rem;
+  right: 1rem;
+  bottom: auto;
+  left: auto;
+  z-index: 25;
+}
+
 .hero-3d-canvas-host {
   width: 100%;
   max-width: 100%;
   height: 100%;
   min-height: 260px;
+}
+
+@media (max-width: 780px) {
+  .hero-fullscreen-top-overlay {
+    padding-top: 7.15rem;
+  }
 }
 
 @media (max-width: 600px) {

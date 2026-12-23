@@ -218,3 +218,44 @@ def render_security_alert_email(first_name: str, action_summary: str, timestamp_
         text_body=text_body,
         html_body=_wrap_html_layout(subject, "GoCars security activity alert", body_html),
     )
+
+
+def render_magic_login_link_email(
+    recipient_email: str,
+    verify_url: str,
+    expiry_minutes: int,
+) -> RenderedEmailTemplate:
+    safe_email = escape(recipient_email)
+    safe_url = escape(verify_url)
+    subject = "Verify your email to enter GoCars"
+    text_body = (
+        f"Hello,\n\n"
+        f"We received a request to access GoCars using {recipient_email}.\n\n"
+        f"Click the verification link below to verify your email and choose your GoCars service:\n"
+        f"{verify_url}\n\n"
+        f"This link expires in {expiry_minutes} minutes.\n"
+        "If you did not request this verification link, you can safely ignore this email.\n"
+    )
+    body_html = f"""
+      <h1 style="margin:0 0 12px;font-size:20px;font-weight:800;color:#0f172a;">Verify your GoCars access</h1>
+      <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#334155;">
+        Click the button below to verify <strong>{safe_email}</strong> and continue to your GoCars service selector:
+      </p>
+      <div style="margin:22px 0;">
+        <a href="{safe_url}" style="display:inline-block;background-color:#e11d48;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 24px;border-radius:8px;">
+          Verify Email &amp; Continue
+        </a>
+      </div>
+      <p style="margin:0 0 8px;font-size:12px;color:#64748b;">Or open this verification link directly:</p>
+      <div style="background-color:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-family:monospace;font-size:12px;word-break:break-all;color:#0f172a;">
+        {safe_url}
+      </div>
+      <p style="margin:14px 0 0;font-size:12px;color:#64748b;">
+        This verification link expires in {expiry_minutes} minutes.
+      </p>
+    """
+    return RenderedEmailTemplate(
+        subject=subject,
+        text_body=text_body,
+        html_body=_wrap_html_layout(subject, "Click to verify your email and enter GoCars", body_html),
+    )

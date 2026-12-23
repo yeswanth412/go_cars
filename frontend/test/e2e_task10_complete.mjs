@@ -240,6 +240,7 @@ async function run() {
     let firstCarHref = '';
     let secondCarHref = '';
     await step('2. Vehicle Catalog Category Filter & Tariff Previews', async () => {
+      await client.eval(`localStorage.clear(); sessionStorage.clear();`);
       await client.goto('/cars');
       await client.waitForSelector('.car-card a[href^="/cars/"]');
       await client.fill('#filter-category', 'SUV');
@@ -525,6 +526,7 @@ async function run() {
 
       // Verify Password Login with newly reset password
       await client.goto('/login');
+      await client.clickButtonContaining('Password Login');
       await client.fill('#email', custEmail);
       await client.fill('#password', resetPw);
       await client.clickButtonContaining('Sign In with Password');

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { getCarById } from '../api/cars';
 import type { CarDetail, CarImage } from '../types/cars';
 import { getImageUrl } from '../utils/imageUrl';
+import { loadBookingIntent } from '../utils/bookingIntent';
 import AvailabilityChecker from '../components/cars/AvailabilityChecker';
 import BookingCreateForm from '../components/booking/BookingCreateForm';
 import LoadingSpinner from '../components/common/LoadingSpinner';
@@ -10,6 +11,18 @@ import { CarIcon } from '../components/common/Icons';
 
 export const CarDetailsPage: React.FC = () => {
   const { carId } = useParams<{ carId: string }>();
+  const [searchParams] = useSearchParams();
+  const savedIntent = loadBookingIntent();
+  const qType = searchParams.get('bookingType');
+  const defaultBookingType =
+    qType === 'SELF_DRIVE' || qType === 'WITH_DRIVER'
+      ? qType
+      : savedIntent?.purpose === 'SELF_DRIVE' || savedIntent?.purpose === 'WITH_DRIVER'
+      ? savedIntent.purpose
+      : 'SELF_DRIVE';
+  const intentCity = searchParams.get('city') ?? savedIntent?.pickupCity ?? '';
+  const intentStartTime = searchParams.get('startTime') ?? savedIntent?.startTime ?? '';
+  const intentEndTime = searchParams.get('endTime') ?? savedIntent?.endTime ?? '';
   const [car, setCar] = useState<CarDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -314,14 +327,16 @@ export const CarDetailsPage: React.FC = () => {
         {/* Right Column: Live Booking Creation & Availability Checker */}
         <div className="car-detail-sidebar">
           <BookingCreateForm
-            key={`booking-${car.id}-${appliedDates?.nonce || 0}`}
+            key={`booking-${car.id}-${defaultBookingType}-${appliedDates?.nonce || 0}`}
             carId={car.id}
             isVehicleAvailable={car.is_available}
             locationCity={car.location_city}
             carMake={car.make}
             carModel={car.model}
-            externalStartTime={appliedDates?.start}
-            externalEndTime={appliedDates?.end}
+            defaultBookingType={defaultBookingType}
+            externalStartTime={appliedDates?.start || intentStartTime || undefined}
+            externalEndTime={appliedDates?.end || intentEndTime || undefined}
+            defaultPickupLocation={intentCity || undefined}
           />
           <AvailabilityChecker
             key={`avail-${car.id}`}

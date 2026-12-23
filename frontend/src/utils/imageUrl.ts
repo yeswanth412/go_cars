@@ -9,6 +9,9 @@ export function getApiBaseUrl(): string {
     (globalProc && globalProc.env && globalProc.env.VITE_API_BASE_URL);
   const trimmed = typeof envBase === 'string' ? envBase.trim().replace(/\/+$/, '') : '';
   if (!trimmed) {
+    if (typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+      return 'http://127.0.0.1:8000';
+    }
     return 'http://localhost:8000';
   }
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {

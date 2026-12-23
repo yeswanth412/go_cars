@@ -1,25 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { requestEmailOtp } from '../api/auth';
+import { requestEmailAccessLink, requestEmailOtp } from '../api/auth';
 import Button from '../components/common/Button';
 import ErrorAlert from '../components/common/ErrorAlert';
+import { ShieldCheckIcon } from '../components/common/Icons';
 
-type AuthMode = 'PASSWORD' | 'OTP';
+type AuthMode = 'OTP' | 'PASSWORD';
 
 export const LoginPage: React.FC = () => {
   const { login, loginWithOtp, isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
 
   const from = (location.state as { from?: { pathname?: string } })?.from?.pathname || '/';
 
-  const [authMode, setAuthMode] = useState<AuthMode>('PASSWORD');
+  // Launch straight into SMTP Email OTP verification login (Password tab also available)
+  const [authMode, setAuthMode] = useState<AuthMode>(() =>
+    searchParams.get('method') === 'password' ? 'PASSWORD' : 'OTP'
+  );
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [otpCode, setOtpCode] = useState<string>('');
   const [rolePreference, setRolePreference] = useState<string>('');
   const [otpSent, setOtpSent] = useState<boolean>(false);
+  const [linkSent, setLinkSent] = useState<boolean>(false);
   const [cooldownSeconds, setCooldownSeconds] = useState<number>(0);
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -42,7 +48,7 @@ export const LoginPage: React.FC = () => {
     if (targetUser.role === 'ADMIN') return '/admin/drivers';
     if (targetUser.role === 'OWNER' || targetUser.role === 'CAR_OWNER') return '/owner/cars';
     if (targetUser.role === 'DRIVER') return '/driver/profile';
-    return '/cars';
+    return '/choose-purpose';
   };
 
   useEffect(() => {
@@ -73,13 +79,37 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const handleRequestVerificationLink = async () => {
+    setErrorMessage(null);
+    setInfoMessage(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setErrorMessage('Enter a valid email address to receive your verification link.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await requestEmailAccessLink(trimmedEmail);
+      setLinkSent(true);
+      setInfoMessage(res.message);
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to send verification link.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleRequestOtp = async () => {
     setErrorMessage(null);
     setInfoMessage(null);
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      setErrorMessage('Enter your registered email address to receive an OTP code.');
+      setErrorMessage('Enter your registered email address to receive your SMTP verification code.');
       return;
     }
 
@@ -90,7 +120,7 @@ export const LoginPage: React.FC = () => {
       setCooldownSeconds(30);
       setInfoMessage(res.message);
     } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to send login code.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to send SMTP verification code.');
     } finally {
       setIsSubmitting(false);
     }
@@ -103,7 +133,7 @@ export const LoginPage: React.FC = () => {
     const trimmedEmail = email.trim();
     const cleanedOtp = otpCode.trim();
     if (!trimmedEmail || cleanedOtp.length !== 6) {
-      setErrorMessage('Please enter your email and the 6-digit numeric OTP code.');
+      setErrorMessage('Please enter your email and the 6-digit numeric SMTP OTP code.');
       return;
     }
 
@@ -125,13 +155,39 @@ export const LoginPage: React.FC = () => {
           <Link to="/" className="auth-brand">
             <span className="brand-logo">🚗</span>
             <span className="brand-text">
-              Go<span className="brand-highlight">Cars</span>
+              go_<span className="brand-highlight">cars</span>
             </span>
           </Link>
           <h1 className="auth-title">Welcome to GoCars</h1>
           <p className="auth-subtitle">
-            Sign in with Password or Email OTP. Supports Customer, Owner, Driver, and Admin roles.
+            Sign in with your verified email address using SMTP One-Time Code or Password.
           </p>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            marginBottom: '0.85rem',
+          }}
+        >
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              fontSize: '0.75rem',
+              color: '#047857',
+              backgroundColor: '#ecfdf5',
+              border: '1px solid #a7f3d0',
+              borderRadius: '999px',
+              padding: '0.2rem 0.65rem',
+              fontWeight: 600,
+            }}
+          >
+            <ShieldCheckIcon size={12} color="#047857" />
+            <span>SMTP Email Access Verification</span>
+          </span>
         </div>
 
         {/* Auth Method Switcher */}
@@ -151,19 +207,6 @@ export const LoginPage: React.FC = () => {
           <button
             type="button"
             role="tab"
-            aria-selected={authMode === 'PASSWORD'}
-            onClick={() => {
-              setAuthMode('PASSWORD');
-              setErrorMessage(null);
-            }}
-            className={`btn btn-sm ${authMode === 'PASSWORD' ? 'btn-primary' : 'btn-outline'}`}
-            style={{ border: 'none' }}
-          >
-            Password Login
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={authMode === 'OTP'}
             onClick={() => {
               setAuthMode('OTP');
@@ -173,6 +216,19 @@ export const LoginPage: React.FC = () => {
             style={{ border: 'none' }}
           >
             Email OTP Login
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMode === 'PASSWORD'}
+            onClick={() => {
+              setAuthMode('PASSWORD');
+              setErrorMessage(null);
+            }}
+            className={`btn btn-sm ${authMode === 'PASSWORD' ? 'btn-primary' : 'btn-outline'}`}
+            style={{ border: 'none' }}
+          >
+            Password Login
           </button>
         </div>
 
@@ -184,7 +240,132 @@ export const LoginPage: React.FC = () => {
           </div>
         )}
 
-        {authMode === 'PASSWORD' ? (
+        {authMode === 'OTP' ? (
+          <form onSubmit={handleOtpSubmit} className="auth-form" noValidate>
+            <div className="form-group">
+              <label htmlFor="otp-email" className="form-label">Email Address</label>
+              <input
+                id="otp-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="form-input"
+                required
+                autoComplete="email"
+                disabled={isSubmitting}
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="otp-role" className="form-label">Account Role (Optional)</label>
+              <select
+                id="otp-role"
+                className="form-input"
+                value={rolePreference}
+                onChange={(e) => setRolePreference(e.target.value)}
+                disabled={isSubmitting}
+              >
+                <option value="">Default Account Role</option>
+                <option value="CUSTOMER">Customer</option>
+                <option value="OWNER">Vehicle Owner</option>
+                <option value="DRIVER">Driver / Chauffeur</option>
+                <option value="ADMIN">Administrator (Strict RBAC)</option>
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                onClick={handleRequestVerificationLink}
+                disabled={isSubmitting}
+                className="btn-full"
+              >
+                {linkSent ? 'Resend Verification Link (SMTP Email)' : 'Send Verification Link (SMTP Email)'}
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                onClick={handleRequestOtp}
+                disabled={isSubmitting || cooldownSeconds > 0}
+                className="btn-full"
+              >
+                {cooldownSeconds > 0
+                  ? `Resend OTP available in ${cooldownSeconds}s`
+                  : otpSent
+                  ? 'Resend 6-Digit Email OTP'
+                  : 'Send 6-Digit Email OTP'}
+              </Button>
+            </div>
+
+            {linkSent && (
+              <div
+                style={{
+                  marginTop: '0.65rem',
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '10px',
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  fontSize: '0.82rem',
+                  color: '#334155',
+                  lineHeight: 1.5,
+                }}
+              >
+                <div>
+                  Check your inbox for the verification link. Clicking it verifies your email and opens the{' '}
+                  <strong>GoCars service selection</strong> page.
+                </div>
+                {import.meta.env.DEV && (
+                  <div style={{ marginTop: '0.45rem' }}>
+                    <Link
+                      to={`/dev/emails?recipient=${encodeURIComponent(email.trim())}`}
+                      style={{ color: '#e11d48', fontWeight: 600 }}
+                    >
+                      Open Local Dev Email Outbox →
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {otpSent && (
+              <>
+                <div className="form-group" style={{ marginTop: '0.5rem' }}>
+                  <label htmlFor="otp-code" className="form-label">
+                    6-Digit One-Time Code
+                  </label>
+                  <input
+                    id="otp-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                    placeholder="123456"
+                    className="form-input"
+                    style={{ fontFamily: 'monospace', letterSpacing: '0.25em', fontSize: '1.1rem', textAlign: 'center' }}
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  isLoading={isSubmitting}
+                  className="btn-full"
+                >
+                  Verify OTP &amp; Sign In
+                </Button>
+              </>
+            )}
+          </form>
+        ) : (
           <form onSubmit={handlePasswordSubmit} className="auth-form" noValidate>
             <div className="form-group">
               <label htmlFor="email" className="form-label">Email Address</label>
@@ -231,92 +412,12 @@ export const LoginPage: React.FC = () => {
               Sign In with Password
             </Button>
           </form>
-        ) : (
-          <form onSubmit={handleOtpSubmit} className="auth-form" noValidate>
-            <div className="form-group">
-              <label htmlFor="otp-email" className="form-label">Registered Email Address</label>
-              <input
-                id="otp-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="form-input"
-                required
-                autoComplete="email"
-                disabled={isSubmitting}
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="otp-role" className="form-label">Target Account Role (Optional)</label>
-              <select
-                id="otp-role"
-                className="form-input"
-                value={rolePreference}
-                onChange={(e) => setRolePreference(e.target.value)}
-                disabled={isSubmitting}
-              >
-                <option value="">Default Account Role</option>
-                <option value="CUSTOMER">Customer</option>
-                <option value="OWNER">Vehicle Owner</option>
-                <option value="DRIVER">Driver / Chauffeur</option>
-                <option value="ADMIN">Administrator (Strict RBAC)</option>
-              </select>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="md"
-              onClick={handleRequestOtp}
-              disabled={isSubmitting || cooldownSeconds > 0}
-              className="btn-full"
-            >
-              {cooldownSeconds > 0
-                ? `Resend OTP available in ${cooldownSeconds}s`
-                : otpSent
-                ? 'Resend 6-Digit Email OTP'
-                : 'Send 6-Digit Email OTP'}
-            </Button>
-
-            {otpSent && (
-              <>
-                <div className="form-group" style={{ marginTop: '0.5rem' }}>
-                  <label htmlFor="otp-code" className="form-label">6-Digit One-Time Code</label>
-                  <input
-                    id="otp-code"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="123456"
-                    className="form-input"
-                    style={{ fontFamily: 'monospace', letterSpacing: '0.25em', fontSize: '1.1rem', textAlign: 'center' }}
-                    required
-                    disabled={isSubmitting}
-                  />
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="lg"
-                  isLoading={isSubmitting}
-                  className="btn-full"
-                >
-                  Verify OTP &amp; Sign In
-                </Button>
-              </>
-            )}
-          </form>
         )}
 
         <div className="auth-footer" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
           <p style={{ margin: 0 }}>
             Don&apos;t have an account?{' '}
-            <Link to="/register" className="auth-link">Choose Purpose &amp; Register</Link>
+            <Link to="/register" className="auth-link">Create GoCars Account</Link>
           </p>
           <p style={{ margin: 0, fontSize: '0.82rem' }}>
             <Link to="/verify-email" className="auth-link">Verify Email Address</Link>

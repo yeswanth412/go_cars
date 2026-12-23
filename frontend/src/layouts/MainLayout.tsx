@@ -58,9 +58,11 @@ export const MainLayout: React.FC = () => {
     return false;
   };
 
+  const isImmersiveLanding = location.pathname === '/';
+
   return (
-    <div className="app-container">
-      <header className="navbar">
+    <div className={`app-container${isImmersiveLanding ? ' app-container--immersive' : ''}`}>
+      <header className={`navbar${isImmersiveLanding ? ' navbar--immersive' : ''}`}>
         <div className="navbar-container">
           <Link
             to="/"

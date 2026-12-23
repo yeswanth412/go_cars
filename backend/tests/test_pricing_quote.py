@@ -620,3 +620,22 @@ def test_multiple_inactive_configs_allowed(
     db_session.add(cfg1)
     db_session.add(cfg2)
     db_session.flush()  # Must not raise
+
+
+def test_pricing_quote_rejects_past_start_time(
+    api_client: TestClient,
+    test_car: Car,
+    test_pricing_config: PricingConfiguration,
+    auth_headers_customer: dict[str, str],
+):
+    """Quotes for past start times are rejected cleanly with HTTP 422."""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "car_id": str(test_car.id),
+        "booking_type": "SELF_DRIVE",
+        "start_time": (now - timedelta(hours=2)).isoformat(),
+        "end_time": (now + timedelta(hours=4)).isoformat(),
+    }
+    res = api_client.post("/api/v1/pricing/quote", json=payload, headers=auth_headers_customer)
+    assert res.status_code == 422
+    assert "past" in res.text.lower()

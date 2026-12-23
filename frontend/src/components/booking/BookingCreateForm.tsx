@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { estimatePricingQuote, getPricingAddons, getPricingQuote } from '../../api/pricing';
+import { estimatePricingQuote, getPricingQuote } from '../../api/pricing';
 import { createBooking } from '../../api/bookings';
 import { getAvailableDrivers } from '../../api/customer';
 import { useAuth } from '../../context/AuthContext';
+import { getMinDateTimeLocal, isLocalDateTimeInPast } from '../../utils/bookingIntent';
 import type {
   BookingType,
-  PricingAddonCatalogItem,
   PricingQuoteResponse,
 } from '../../types/pricing';
 import type { BookingDetail } from '../../types/bookings';
@@ -35,6 +35,8 @@ interface BookingCreateFormProps {
   preferredDriver?: CustomerDriverItem | null;
   externalStartTime?: string;
   externalEndTime?: string;
+  defaultPickupLocation?: string;
+  defaultDropoffLocation?: string;
 }
 
 export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
@@ -47,6 +49,8 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
   preferredDriver,
   externalStartTime,
   externalEndTime,
+  defaultPickupLocation,
+  defaultDropoffLocation,
 }) => {
   const navigate = useNavigate();
   const { isAuthenticated, user } = useAuth();
@@ -60,15 +64,22 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
   };
 
   const [bookingType, setBookingType] = useState<BookingType>(
-    defaultBookingType || (carId ? 'SELF_DRIVE' : 'DRIVER_ONLY')
+    !carId ? 'DRIVER_ONLY' : defaultBookingType || 'SELF_DRIVE'
   );
-  const [startTime, setStartTime] = useState<string>(() => getDefaultDateTime(1, 10));
-  const [endTime, setEndTime] = useState<string>(() => getDefaultDateTime(3, 10));
-  const [pickupLocation, setPickupLocation] = useState<string>('');
-  const [dropoffLocation, setDropoffLocation] = useState<string>('');
+  const [startTime, setStartTime] = useState<string>(() =>
+    externalStartTime && !isLocalDateTimeInPast(externalStartTime)
+      ? externalStartTime
+      : getDefaultDateTime(1, 10)
+  );
+  const [endTime, setEndTime] = useState<string>(() =>
+    externalEndTime && !isLocalDateTimeInPast(externalEndTime)
+      ? externalEndTime
+      : getDefaultDateTime(3, 10)
+  );
+  const minDateTime = getMinDateTimeLocal();
+  const [pickupLocation, setPickupLocation] = useState<string>(() => defaultPickupLocation || '');
+  const [dropoffLocation, setDropoffLocation] = useState<string>(() => defaultDropoffLocation || '');
   const [paymentOption, setPaymentOption] = useState<'FULL_100' | 'ADVANCE_20'>('FULL_100');
-  const [addonsCatalog, setAddonsCatalog] = useState<PricingAddonCatalogItem[]>([]);
-  const [selectedAddOns, setSelectedAddOns] = useState<string[]>([]);
 
   const [quoteLoading, setQuoteLoading] = useState<boolean>(false);
   const [bookLoading, setBookLoading] = useState<boolean>(false);
@@ -84,24 +95,30 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
   );
 
   useEffect(() => {
-    if (externalStartTime) {
+    if (!carId) {
+      setBookingType('DRIVER_ONLY');
+    } else if (defaultBookingType) {
+      setBookingType(defaultBookingType);
+    }
+    setQuote(null);
+    setValidationError(null);
+    setApiError(null);
+    setConflictError(null);
+  }, [carId, defaultBookingType]);
+
+  useEffect(() => {
+    if (externalStartTime && !isLocalDateTimeInPast(externalStartTime)) {
       setStartTime(externalStartTime);
       setQuote(null);
     }
-    if (externalEndTime) {
+    if (externalEndTime && !isLocalDateTimeInPast(externalEndTime)) {
       setEndTime(externalEndTime);
       setQuote(null);
     }
   }, [externalStartTime, externalEndTime]);
 
   useEffect(() => {
-    getPricingAddons()
-      .then((items) => setAddonsCatalog(items || []))
-      .catch(() => setAddonsCatalog([]));
-  }, []);
-
-  useEffect(() => {
-    if (bookingType === 'WITH_DRIVER') {
+    if (bookingType === 'WITH_DRIVER' || (bookingType === 'DRIVER_ONLY' && !preferredDriver)) {
       const start = startTime ? new Date(startTime) : null;
       const end = endTime ? new Date(endTime) : null;
       const validWindow = start && end && !isNaN(start.getTime()) && !isNaN(end.getTime()) && start < end;
@@ -119,7 +136,7 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
         })
         .catch(() => setAvailableDrivers([]));
     }
-  }, [bookingType, startTime, endTime]);
+  }, [bookingType, startTime, endTime, preferredDriver]);
 
   const validateDates = (): { start: Date; end: Date } | null => {
     setValidationError(null);
@@ -144,19 +161,12 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
       return null;
     }
 
-    if (start.getTime() < Date.now() - 30_000) {
+    if (isLocalDateTimeInPast(startTime)) {
       setValidationError('Rental start time cannot be in the past.');
       return null;
     }
 
     return { start, end };
-  };
-
-  const toggleAddOn = (code: string) => {
-    setSelectedAddOns((prev) =>
-      prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code]
-    );
-    setQuote(null);
   };
 
   const handleFetchQuote = async (e: React.FormEvent) => {
@@ -171,7 +181,7 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
         booking_type: bookingType,
         start_time: dates.start.toISOString(),
         end_time: dates.end.toISOString(),
-        add_ons: bookingType === 'DRIVER_ONLY' ? [] : selectedAddOns,
+        add_ons: [],
         payment_option: paymentOption,
       };
       const res = isAuthenticated
@@ -203,7 +213,7 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
       const defaultHub = locationCity ? `${locationCity} Hub` : 'Main Hub';
       const preferredDriverId =
         bookingType === 'DRIVER_ONLY'
-          ? preferredDriver?.user_id
+          ? preferredDriver?.user_id ?? (selectedDriverId ? Number(selectedDriverId) : undefined)
           : bookingType === 'WITH_DRIVER' && selectedDriverId
           ? Number(selectedDriverId)
           : undefined;
@@ -215,7 +225,7 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
         pickup_location: pickupLocation.trim() || defaultHub,
         dropoff_location: dropoffLocation.trim() || defaultHub,
         payment_option: paymentOption,
-        add_ons: bookingType === 'DRIVER_ONLY' ? [] : selectedAddOns,
+        add_ons: [],
         ...(preferredDriverId ? { preferred_driver_id: preferredDriverId } : {}),
       });
 
@@ -339,10 +349,14 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
               type="button"
               className={`btn btn-sm ${bookingType === 'SELF_DRIVE' ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => {
+                if (!carId) return;
                 setBookingType('SELF_DRIVE');
+                setValidationError(null);
+                setApiError(null);
                 setQuote(null);
               }}
-              disabled={bookLoading || quoteLoading}
+              disabled={!carId || bookLoading || quoteLoading}
+              title={!carId ? 'Select a vehicle from Explore Fleet for Self-Drive' : undefined}
               style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', justifyContent: 'center' }}
             >
               <SteeringWheelIcon size={15} />
@@ -352,10 +366,14 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
               type="button"
               className={`btn btn-sm ${bookingType === 'WITH_DRIVER' ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => {
+                if (!carId) return;
                 setBookingType('WITH_DRIVER');
+                setValidationError(null);
+                setApiError(null);
                 setQuote(null);
               }}
-              disabled={bookLoading || quoteLoading}
+              disabled={!carId || bookLoading || quoteLoading}
+              title={!carId ? 'Select a vehicle from Explore Fleet for With Driver' : undefined}
               style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', justifyContent: 'center' }}
             >
               <CarIcon size={15} />
@@ -366,7 +384,8 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
               className={`btn btn-sm ${bookingType === 'DRIVER_ONLY' ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => {
                 setBookingType('DRIVER_ONLY');
-                setSelectedAddOns([]);
+                setValidationError(null);
+                setApiError(null);
                 setQuote(null);
               }}
               disabled={bookLoading || quoteLoading}
@@ -395,26 +414,27 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
             </div>
           )}
 
-          {bookingType === 'WITH_DRIVER' && availableDrivers.length > 0 && (
-            <div style={{ marginTop: '0.75rem' }}>
-              <label htmlFor="preferred-chauffeur" className="form-label" style={{ fontSize: '0.82rem' }}>
-                Preferred Verified Chauffeur (Optional — Dispatch Pool: {availableDrivers.length} available)
-              </label>
-              <select
-                id="preferred-chauffeur"
-                className="form-input"
-                value={selectedDriverId}
-                onChange={(e) => setSelectedDriverId(e.target.value)}
-              >
-                <option value="">Auto-Dispatch First Available Verified Chauffeur</option>
-                {availableDrivers.map((d) => (
-                  <option key={d.id} value={String(d.user_id)}>
-                    {d.first_name} {d.last_name} ({d.experience_years} yrs • ★ {Number(d.rating).toFixed(1)})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          {(bookingType === 'WITH_DRIVER' || (bookingType === 'DRIVER_ONLY' && !preferredDriver)) &&
+            availableDrivers.length > 0 && (
+              <div style={{ marginTop: '0.75rem' }}>
+                <label htmlFor="preferred-chauffeur" className="form-label" style={{ fontSize: '0.82rem' }}>
+                  Preferred Verified Chauffeur (Optional — Dispatch Pool: {availableDrivers.length} available)
+                </label>
+                <select
+                  id="preferred-chauffeur"
+                  className="form-input"
+                  value={selectedDriverId}
+                  onChange={(e) => setSelectedDriverId(e.target.value)}
+                >
+                  <option value="">Auto-Dispatch First Available Verified Chauffeur</option>
+                  {availableDrivers.map((d) => (
+                    <option key={d.id} value={String(d.user_id)}>
+                      {d.first_name} {d.last_name} ({d.experience_years} yrs • ★ {Number(d.rating).toFixed(1)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
         </div>
 
         {/* Date Time Inputs */}
@@ -427,6 +447,7 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
               id="booking-start"
               type="datetime-local"
               className="form-input"
+              min={minDateTime}
               value={startTime}
               onChange={(e) => {
                 setStartTime(e.target.value);
@@ -445,6 +466,7 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
               id="booking-end"
               type="datetime-local"
               className="form-input"
+              min={startTime || minDateTime}
               value={endTime}
               onChange={(e) => {
                 setEndTime(e.target.value);
@@ -488,40 +510,6 @@ export const BookingCreateForm: React.FC<BookingCreateFormProps> = ({
             />
           </div>
         </div>
-
-        {/* Optional Trip Add-Ons (Server-Authoritative Pricing) */}
-        {bookingType !== 'DRIVER_ONLY' && addonsCatalog.length > 0 && (
-          <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 600 }}>
-              Optional Equipment &amp; Protection Add-Ons
-            </label>
-            <div className="addons-selector-list">
-              {addonsCatalog.map((addon) => {
-                const isSelected = selectedAddOns.includes(addon.code);
-                return (
-                  <label
-                    key={addon.code}
-                    className={`addon-option-chip ${isSelected ? 'selected' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleAddOn(addon.code)}
-                      disabled={bookLoading || quoteLoading}
-                    />
-                    <span className="addon-chip-main">
-                      <strong>{addon.label}</strong>
-                      <small>{addon.description}</small>
-                    </span>
-                    <span className="addon-chip-rate">
-                      +₹{parseFloat(addon.daily_rate).toLocaleString('en-IN')}/day
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
         {!quote && (
           <Button

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { checkCarAvailability } from '../../api/cars';
+import { getMinDateTimeLocal, isLocalDateTimeInPast } from '../../utils/bookingIntent';
 import type { CarAvailabilityResponse } from '../../types/cars';
 import Button from '../common/Button';
 import ErrorAlert from '../common/ErrorAlert';
@@ -27,6 +28,7 @@ export const AvailabilityChecker: React.FC<AvailabilityCheckerProps> = ({
 
   const [startTime, setStartTime] = useState<string>(() => getDefaultDateTime(1, 10));
   const [endTime, setEndTime] = useState<string>(() => getDefaultDateTime(3, 10));
+  const minDateTime = getMinDateTimeLocal();
   const [loading, setLoading] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -60,8 +62,7 @@ export const AvailabilityChecker: React.FC<AvailabilityCheckerProps> = ({
       return;
     }
 
-    const now = new Date();
-    if (start < new Date(now.getTime() - 15 * 60 * 1000)) {
+    if (isLocalDateTimeInPast(startTime)) {
       setValidationError('Trip start time cannot be in the past.');
       return;
     }
@@ -113,6 +114,7 @@ export const AvailabilityChecker: React.FC<AvailabilityCheckerProps> = ({
               id="avail-start"
               type="datetime-local"
               className="form-input"
+              min={minDateTime}
               value={startTime}
               onChange={(e) => {
                 setStartTime(e.target.value);
@@ -130,6 +132,7 @@ export const AvailabilityChecker: React.FC<AvailabilityCheckerProps> = ({
               id="avail-end"
               type="datetime-local"
               className="form-input"
+              min={startTime || minDateTime}
               value={endTime}
               onChange={(e) => {
                 setEndTime(e.target.value);

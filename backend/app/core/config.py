@@ -101,6 +101,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_configuration(self) -> "Settings":
+        # Normalize Render/Heroku-style postgres:// URLs to SQLAlchemy 2.0 postgresql://
+        if self.database_url.startswith("postgres://"):
+            self.database_url = "postgresql://" + self.database_url[len("postgres://"):]
+
         # Universal enum sanity checks
         provider = self.payment_gateway_provider.upper()
         if provider not in VALID_PAYMENT_PROVIDERS:

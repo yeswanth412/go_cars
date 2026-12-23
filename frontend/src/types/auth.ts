@@ -63,6 +63,7 @@ export interface AuthContextType {
   isLoading: boolean;
   login: (credentials: LoginCredentials) => Promise<User>;
   loginWithOtp: (email: string, otp: string, role?: string) => Promise<User>;
+  loginWithEmailLink: (token: string) => Promise<User>;
   register: (data: RegisterData) => Promise<User>;
   switchRole: (role: string) => Promise<User>;
   logout: () => void;

@@ -315,3 +315,118 @@ def test_13_login_multi_car_owner(client: TestClient, db_session: Session):
     assert "access_token" in data
 
 
+def test_14_email_link_request_and_verify_new_user(client: TestClient, db_session: Session):
+    """Valid unregistered email receives verification link and provisions a verified CUSTOMER on click."""
+    from urllib.parse import parse_qs, urlparse
+    import re
+
+    email = f"magicnew_{uuid.uuid4().hex[:8]}@example.com"
+    req_resp = client.post("/api/v1/auth/email-link/request", json={"email": email})
+    assert req_resp.status_code == status.HTTP_200_OK
+    assert req_resp.json()["status"] == "sent"
+
+    outbox = client.get(f"/api/v1/auth/dev-emails?recipient={email}").json()
+    link_emails = [m for m in outbox if m["purpose"] == "EMAIL_ACCESS_LINK"]
+    assert len(link_emails) == 1
+
+    url_match = re.search(r"https?://\S+/auth/verify-access\?token=([^\s<\"']+)", link_emails[0]["text_body"])
+    assert url_match is not None
+    token = parse_qs(urlparse(url_match.group(0)).query)["token"][0]
+
+    verify_resp = client.post("/api/v1/auth/email-link/verify", json={"token": token})
+    assert verify_resp.status_code == status.HTTP_200_OK
+    data = verify_resp.json()
+    assert data["user"]["email"] == email
+    assert data["user"]["role"] == "CUSTOMER"
+    assert data["user"]["email_verified"] is True
+    assert "access_token" in data
+
+
+def test_15_email_link_request_and_verify_existing_user(client: TestClient, db_session: Session):
+    """Existing user receives verification link, marks email_verified=True, and preserves DB role."""
+    from urllib.parse import parse_qs, urlparse
+    import re
+
+    email = f"magicexist_{uuid.uuid4().hex[:8]}@example.com"
+    user = User(
+        first_name="Existing",
+        last_name="Driver",
+        email=email,
+        phone=f"+91{uuid.uuid4().int % 10000000000:010d}",
+        password_hash=hash_password("DriverPass123!"),
+        role="DRIVER",
+        is_active=True,
+        email_verified=False,
+    )
+    db_session.add(user)
+    db_session.flush()
+
+    req_resp = client.post("/api/v1/auth/email-link/request", json={"email": email})
+    assert req_resp.status_code == status.HTTP_200_OK
+
+    outbox = client.get(f"/api/v1/auth/dev-emails?recipient={email}").json()
+    link_emails = [m for m in outbox if m["purpose"] == "EMAIL_ACCESS_LINK"]
+    assert len(link_emails) == 1
+
+    url_match = re.search(r"https?://\S+/auth/verify-access\?token=([^\s<\"']+)", link_emails[0]["text_body"])
+    assert url_match is not None
+    token = parse_qs(urlparse(url_match.group(0)).query)["token"][0]
+
+    verify_resp = client.post("/api/v1/auth/email-link/verify", json={"token": token})
+    assert verify_resp.status_code == status.HTTP_200_OK
+    data = verify_resp.json()
+    assert data["user"]["email"] == email
+    assert data["user"]["role"] == "DRIVER"
+    assert data["user"]["email_verified"] is True
+
+
+def test_16_email_link_rejects_invalid_email_and_bad_token(client: TestClient):
+    """Invalid email syntax fails 422 and tampered verification link token fails 401."""
+    bad_req = client.post("/api/v1/auth/email-link/request", json={"email": "not-an-email"})
+    assert bad_req.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    bad_verify = client.post("/api/v1/auth/email-link/verify", json={"token": "invalid.tampered.token.value"})
+    assert bad_verify.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_17_email_link_rejects_inactive_user(client: TestClient, db_session: Session):
+    """Inactive users do not receive a sign-in link and cannot verify an access token."""
+    from datetime import datetime, timedelta, timezone
+    import jwt
+    from app.core.config import settings
+
+    email = f"magicinactive_{uuid.uuid4().hex[:8]}@example.com"
+    user = User(
+        first_name="Suspended",
+        last_name="User",
+        email=email,
+        phone=f"+91{uuid.uuid4().int % 10000000000:010d}",
+        password_hash=hash_password("InactivePass123!"),
+        role="CUSTOMER",
+        is_active=False,
+    )
+    db_session.add(user)
+    db_session.flush()
+
+    req_resp = client.post("/api/v1/auth/email-link/request", json={"email": email})
+    assert req_resp.status_code == status.HTTP_200_OK
+    outbox = client.get(f"/api/v1/auth/dev-emails?recipient={email}").json()
+    assert [m for m in outbox if m["purpose"] == "EMAIL_ACCESS_LINK"] == []
+
+    now = datetime.now(timezone.utc)
+    forged_active_window = jwt.encode(
+        {
+            "sub": email,
+            "email": email,
+            "purpose": "EMAIL_ACCESS_LINK",
+            "jti": "inactive-check",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=10)).timestamp()),
+        },
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+    verify_resp = client.post("/api/v1/auth/email-link/verify", json={"token": forged_active_window})
+    assert verify_resp.status_code == status.HTTP_403_FORBIDDEN
+
+

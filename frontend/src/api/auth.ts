@@ -88,3 +88,17 @@ export async function getDevEmails(recipient?: string): Promise<DevEmailItem[]> 
   const response = await apiClient.get<DevEmailItem[]>(`/api/v1/auth/dev-emails${q}`);
   return response.data;
 }
+
+export async function requestEmailAccessLink(email: string): Promise<GenericAuthMessage> {
+  const response = await apiClient.post<GenericAuthMessage>('/api/v1/auth/email-link/request', {
+    email,
+  });
+  return response.data;
+}
+
+export async function verifyEmailAccessLink(token: string): Promise<AuthResponse> {
+  const response = await apiClient.post<AuthResponse>('/api/v1/auth/email-link/verify', {
+    token,
+  });
+  return response.data;
+}

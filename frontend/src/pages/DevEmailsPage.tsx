@@ -1,14 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { getDevEmails } from '../api/auth';
 import type { DevEmailItem } from '../types/auth';
 import Button from '../components/common/Button';
 import ErrorAlert from '../components/common/ErrorAlert';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 
+function extractInternalActionPath(textBody: string): string | null {
+  const match = textBody.match(
+    /https?:\/\/[^\s<>"']+(\/(?:auth\/verify-access|verify-email|reset-password)\?[^\s<>"']+)/
+  );
+  return match ? match[1] : null;
+}
+
 export const DevEmailsPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const initialRecipient = searchParams.get('recipient') || '';
   const [emails, setEmails] = useState<DevEmailItem[]>([]);
-  const [recipientFilter, setRecipientFilter] = useState<string>('');
+  const [recipientFilter, setRecipientFilter] = useState<string>(initialRecipient);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -30,10 +39,11 @@ export const DevEmailsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadEmails();
-  }, []);
+    loadEmails(initialRecipient);
+  }, [initialRecipient]);
 
   const activeEmail = emails.find((e) => e.id === selectedId) || emails[0] || null;
+  const actionPath = activeEmail ? extractInternalActionPath(activeEmail.text_body) : null;
 
   return (
     <div className="container" style={{ padding: '2rem 1rem', maxWidth: '1120px', margin: '0 auto' }}>
@@ -120,6 +130,13 @@ export const DevEmailsPage: React.FC = () => {
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                   From: <strong>{activeEmail.sender_email}</strong> → To: <strong>{activeEmail.recipient_email}</strong>
                 </div>
+                {actionPath && (
+                  <div style={{ marginTop: '0.85rem' }}>
+                    <Link to={actionPath} className="btn btn-primary btn-sm">
+                      Click Verification Link &amp; Continue →
+                    </Link>
+                  </div>
+                )}
               </div>
               <pre
                 style={{

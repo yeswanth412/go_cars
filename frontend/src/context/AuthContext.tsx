@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   getCurrentUser,
   login as apiLogin,
   register as apiRegister,
   switchRole as apiSwitchRole,
+  verifyEmailAccessLink as apiVerifyEmailAccessLink,
   verifyEmailOtp as apiVerifyEmailOtp,
 } from '../api/auth';
 import type { AuthContextType, LoginCredentials, RegisterData, User } from '../types/auth';
@@ -19,15 +20,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY));
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const authEpochRef = useRef<number>(0);
 
   // Restore authenticated session on application mount
   useEffect(() => {
     let isMounted = true;
+    const epochAtStart = authEpochRef.current;
 
     async function initSession() {
       const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
       if (!storedToken) {
-        if (isMounted) {
+        if (isMounted && epochAtStart === authEpochRef.current) {
           setUser(null);
           setToken(null);
           setIsLoading(false);
@@ -37,18 +40,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       try {
         const currentUser = await getCurrentUser();
-        if (isMounted) {
+        if (isMounted && epochAtStart === authEpochRef.current) {
           setUser(currentUser);
           setToken(storedToken);
         }
-      } catch (err) {
-        localStorage.removeItem(TOKEN_STORAGE_KEY);
-        if (isMounted) {
+      } catch {
+        if (isMounted && epochAtStart === authEpochRef.current) {
+          localStorage.removeItem(TOKEN_STORAGE_KEY);
           setUser(null);
           setToken(null);
         }
       } finally {
-        if (isMounted) {
+        if (isMounted && epochAtStart === authEpochRef.current) {
           setIsLoading(false);
         }
       }
@@ -61,7 +64,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const login = async (credentials: LoginCredentials): Promise<User> => {
+  const login = useCallback(async (credentials: LoginCredentials): Promise<User> => {
+    authEpochRef.current += 1;
     setIsLoading(true);
     try {
       const authData = await apiLogin(credentials);
@@ -72,9 +76,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const loginWithOtp = async (email: string, otp: string, role?: string): Promise<User> => {
+  const loginWithOtp = useCallback(async (email: string, otp: string, role?: string): Promise<User> => {
+    authEpochRef.current += 1;
     setIsLoading(true);
     try {
       const authData = await apiVerifyEmailOtp(email, otp, role);
@@ -85,9 +90,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const register = async (data: RegisterData): Promise<User> => {
+  const loginWithEmailLink = useCallback(async (linkToken: string): Promise<User> => {
+    authEpochRef.current += 1;
+    setIsLoading(true);
+    try {
+      const authData = await apiVerifyEmailAccessLink(linkToken);
+      localStorage.setItem(TOKEN_STORAGE_KEY, authData.access_token);
+      setToken(authData.access_token);
+      setUser(authData.user);
+      return authData.user;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const register = useCallback(async (data: RegisterData): Promise<User> => {
+    authEpochRef.current += 1;
     setIsLoading(true);
     try {
       const authData = await apiRegister(data);
@@ -98,9 +118,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const switchRole = async (targetRole: string): Promise<User> => {
+  const switchRole = useCallback(async (targetRole: string): Promise<User> => {
+    authEpochRef.current += 1;
     setIsLoading(true);
     try {
       const authData = await apiSwitchRole(targetRole);
@@ -111,15 +132,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const logout = (): void => {
+  const logout = useCallback((): void => {
+    authEpochRef.current += 1;
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);
-  };
+  }, []);
 
-  const refreshUser = async (): Promise<User | null> => {
+  const refreshUser = useCallback(async (): Promise<User | null> => {
     try {
       const updatedUser = await getCurrentUser();
       setUser(updatedUser);
@@ -127,7 +149,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       return null;
     }
-  };
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -138,6 +160,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         login,
         loginWithOtp,
+        loginWithEmailLink,
         register,
         switchRole,
         logout,

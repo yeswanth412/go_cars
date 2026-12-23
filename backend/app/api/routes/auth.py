@@ -1,5 +1,6 @@
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import re
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,8 @@ from app.schemas.auth import (
     ChangePasswordRequest,
     DevEmailOutboxItem,
     EmailActionRequest,
+    EmailLinkRequest,
+    EmailLinkVerifyRequest,
     GenericMessageResponse,
     OtpRequest,
     OtpVerifyRequest,
@@ -346,6 +349,64 @@ def verify_login_otp(
             )
         active_role = req.role
 
+    return _build_token_response(user, active_role, db)
+
+
+def _resolve_trusted_frontend_origin(request: Request) -> str:
+    """Resolve safe frontend origin matching CORS allowlist/regex, defaulting to settings.frontend_base_url."""
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        return settings.frontend_base_url.rstrip("/")
+    allowed = {o.strip().rstrip("/") for o in (settings.cors_origins or [])}
+    if origin in allowed:
+        return origin
+    if settings.cors_origin_regex:
+        try:
+            if re.fullmatch(settings.cors_origin_regex, origin):
+                return origin
+        except re.error:
+            pass
+    return settings.frontend_base_url.rstrip("/")
+
+
+@router.post(
+    "/email-link/request",
+    response_model=GenericMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Send a verification link to any valid email address via SMTP or local dev outbox",
+    dependencies=[Depends(rate_limit_otp_request)],
+)
+def request_email_access_link(
+    req: EmailLinkRequest,
+    request: Request,
+    db: Session = Depends(get_db_transaction),
+) -> Any:
+    frontend_origin = _resolve_trusted_frontend_origin(request)
+    delivery_mode = AuthEmailService(db).request_email_access_link(
+        email=req.email,
+        frontend_base_url=frontend_origin,
+    )
+    return GenericMessageResponse(
+        status="sent",
+        message=(
+            f"Verification link prepared for {req.email} ({delivery_mode}). "
+            "Open the link in your email to verify access and continue."
+        ),
+    )
+
+
+@router.post(
+    "/email-link/verify",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verify email access link token and establish an authenticated session",
+    dependencies=[Depends(rate_limit_otp_verify)],
+)
+def verify_email_access_link(
+    req: EmailLinkVerifyRequest,
+    db: Session = Depends(get_db_transaction),
+) -> Any:
+    user, active_role = AuthEmailService(db).verify_email_access_link(token=req.token)
     return _build_token_response(user, active_role, db)
 
 

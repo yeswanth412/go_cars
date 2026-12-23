@@ -15,7 +15,7 @@ from app.schemas.pricing import (
     PricingBreakdown,
     PricingQuoteResponse,
 )
-from app.services.car_service import CarService
+from app.services.car_service import CarService, is_start_time_in_past
 from app.services.financial_calculator import FinancialCalculator
 
 
@@ -152,6 +152,12 @@ class PricingService:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="start_time must be strictly before end_time.",
+            )
+
+        if is_start_time_in_past(start_time):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="start_time cannot be in the past.",
             )
 
         normalized_add_ons: list[str] = []

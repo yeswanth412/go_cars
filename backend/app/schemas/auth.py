@@ -223,3 +223,23 @@ class DevEmailOutboxItem(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class EmailLinkRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("email", mode="after")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not EMAIL_REGEX.match(cleaned):
+            raise ValueError("Invalid email address format.")
+        return cleaned
+
+
+class EmailLinkVerifyRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=2048)
+
+    model_config = ConfigDict(extra="forbid")
